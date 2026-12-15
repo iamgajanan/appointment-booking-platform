@@ -24,7 +24,7 @@ check(gitignore.includes("*.pem"), "Private key files must remain ignored by git
 check(workflow.includes("secrets.NEXT_PUBLIC_SUPABASE_URL"), "CI must source the public Supabase URL from GitHub secrets with a CI fallback.");
 check(workflow.includes("secrets.SUPABASE_ACCESS_TOKEN"), "Migration CI must use the Supabase access token secret.");
 check(workflow.includes("secrets.SUPABASE_DB_PASSWORD"), "Migration CI must use the Supabase database password secret.");
-check(!/sk-[A-Za-z0-9]{20,}|re_[A-Za-z0-9]{20,}|SUPABASE_ACCESS_TOKEN\\s*[:=]\\s*["'][^$]/.test(workflow), "CI must not contain hardcoded service secrets.");
+check(!/sk-[A-Za-z0-9]{20,}|re_[A-Za-z0-9]{20,}|SUPABASE_ACCESS_TOKEN\s*[:=]\s*["'][^$]/.test(workflow), "CI must not contain hardcoded service secrets.");
 
 // 11B: API error and sensitive-data hygiene checks.
 const apiFiles = walk("app/api").filter((file) => file.endsWith(".ts"));
@@ -32,8 +32,8 @@ check(apiFiles.length > 0, "API route files must be present for the production a
 let routeSource = "";
 for (const file of apiFiles) {
   const source = read(file);
-  routeSource += `\\n${source}`;
-  check(!/console\\.log\\s*\\([^)]*(?:token|secret|password|authorization|api[_-]?key)/i.test(source), `${file} must not log secrets or authorization values.`);
+  routeSource += `\n${source}`;
+  check(!/console\.log\s*\([^)]*(?:token|secret|password|authorization|api[_-]?key)/i.test(source), `${file} must not log secrets or authorization values.`);
   check(!/(?:sk-|re_)[A-Za-z0-9]{20,}/.test(source), `${file} must not contain hardcoded provider secrets.`);
 }
 check(routeSource.includes("NextResponse.json"), "API routes must return structured JSON responses.");
