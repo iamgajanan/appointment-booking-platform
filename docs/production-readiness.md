@@ -40,7 +40,9 @@ The appointment-reminder endpoint is called hourly by `.github/workflows/appoint
 
 ## Migration
 
-Every schema change must be committed as a timestamped Supabase migration. CI runs the build, repairs known legacy migration history when configured, and runs `supabase db push`. Review migration output before considering a schema release successful.
+Every schema change must be committed as a timestamped Supabase migration. The linked Supabase project is shared with other applications and contains migration history that is not owned by this repository. CI therefore performs a read-only `supabase migration list --remote` audit and verifies that the Appointment Booking migrations are recorded; it does not run `supabase migration repair` or `supabase db push`.
+
+Do not apply migrations from this repository directly to the shared project. Apply schema changes through the canonical shared migration process after reviewing all applications that use the database. A dedicated Supabase project for Appointment Booking would allow this repository to own and deploy its migration history independently.
 
 ## Backup, rollback, and recovery
 
