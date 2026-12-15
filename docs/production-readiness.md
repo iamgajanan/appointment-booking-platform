@@ -10,7 +10,7 @@ Return structured JSON errors without exposing tokens, passwords, provider respo
 
 ## Cron
 
-Configure the appointment-reminder cron request in the hosting provider with the production cron secret. The endpoint must reject missing or invalid authorization and should be scheduled only once per intended interval. Confirm the cron job's timezone, timeout, retry behavior, and duplicate-prevention behavior before enabling it.
+The appointment-reminder endpoint is called hourly by `.github/workflows/appointment-reminders.yml`. Vercel Hobby only allows one native cron invocation per day, so do not add this hourly schedule to `vercel.json`. Set `CRON_SECRET` in Vercel Production and as a GitHub Actions repository secret, and set the production URL as the `APP_URL` Actions variable. The endpoint rejects missing or invalid authorization and uses notification-log claims to prevent duplicate sends. GitHub scheduled workflows can be delayed during high load.
 
 ## Migration
 
