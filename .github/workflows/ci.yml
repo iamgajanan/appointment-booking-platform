@@ -45,7 +45,7 @@ jobs:
       - name: Build
         run: npm run build
 
-  supabase-migrations:
+  supabase-migration-audit:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
@@ -56,13 +56,13 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: 3.0.0
+          version: 3.6.0
 
       - name: Verify and link Supabase project
         run: |
           CONFIG_PROJECT_REF="$(sed -n 's/^project_id = "\(.*\)"/\1/p' supabase/config.toml)"
           if [ -z "$CONFIG_PROJECT_REF" ] || [ "$SUPABASE_PROJECT_REF" != "$CONFIG_PROJECT_REF" ]; then
-            echo "::error::SUPABASE_PROJECT_REF does not match supabase/config.toml. Refusing to touch the wrong database."
+            echo "::error::SUPABASE_PROJECT_REF does not match supabase/config.toml. Refusing to inspect the wrong database."
             exit 1
           fi
           supabase link --project-ref "$SUPABASE_PROJECT_REF"
@@ -71,30 +71,11 @@ jobs:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
 
-      - name: Repair legacy remote migration history
+      - name: Audit remote Appointment Booking migration history (read-only)
         run: |
-          for version in \
-            20260907100028 \
-            20260907100040 \
-            20260907101507 \
-            20260907104440 \
-            20260907121333 \
-            20260907121808 \
-            20260907182434 \
-            20260907182530 \
-            20260907194209 \
-            20260908101026 \
-            20260908101040 \
-            20260908102913 \
-            20260908104623 \
-            20260923111901 \
-            20260923111940 \
-            20260923112333 \
-            20260923112746 \
-            20260923113445 \
-            20260924035749; do
-            supabase migration repair --status reverted "$version" --yes --remote
-          done
+          set -euo pipefail
+          migration_output="$(supabase migration list --remote)"
+          printf '%s\n' "$migration_output"
 
           for version in \
             202609230001 \
@@ -103,21 +84,23 @@ jobs:
             202609230004 \
             202609230005 \
             202609240001 \
-            202609240002; do
-            supabase migration repair --status applied "$version" --yes --remote
+            202609240002 \
+            202609240003 \
+            202609240004 \
+            202612150001; do
+            if ! printf '%s\n' "$migration_output" | awk -F '│' -v expected="$version" '
+              {
+                gsub(/[[:space:]]/, "", $2)
+                if ($2 == expected) found = 1
+              }
+              END { exit !found }
+            '; then
+              echo "::error::Appointment Booking migration $version is not recorded as applied in the linked Supabase project. No database changes were made."
+              exit 1
+            fi
           done
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
 
-      - name: Preview pending database migrations
-        run: supabase db push --dry-run --remote
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-
-      - name: Apply database migrations
-        run: supabase db push --yes --remote
+          echo "All Appointment Booking migrations are recorded in the shared Supabase project. This CI job is read-only; it does not repair migration history or apply migrations."
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
