@@ -44,8 +44,9 @@ check(workflow.includes("npm run lint"), "CI must run lint.");
 check(workflow.includes("npm run test:phase9"), "CI must run Phase 9 regression checks.");
 check(workflow.includes("npm run test:phase10"), "CI must run Phase 10 checks.");
 check(workflow.includes("npm run build"), "CI must run the production build.");
-check(workflow.includes("supabase db push"), "CI must apply Supabase migrations.");
-check(workflow.includes("supabase migration repair"), "CI must retain legacy migration-history repair handling.");
+check(workflow.includes("supabase migration list --remote"), "CI must audit remote Supabase migration history.");
+check(!workflow.includes("supabase db push"), "CI must not automatically apply migrations to the shared Supabase project.");
+check(!workflow.includes("supabase migration repair"), "CI must not rewrite the shared Supabase migration history.");
 
 // 11D: deployment, cron, and rollback documentation contract.
 const productionDoc = "docs/production-readiness.md";
