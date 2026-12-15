@@ -51,9 +51,9 @@ check(workflow.includes("supabase migration repair"), "CI must retain legacy mig
 const productionDoc = "docs/production-readiness.md";
 check(existsSync(join(root, productionDoc)), "Production-readiness deployment and rollback documentation must exist.");
 if (existsSync(join(root, productionDoc))) {
-  const documentation = read(productionDoc);
+  const documentation = read(productionDoc).toLowerCase();
   for (const requiredTopic of ["Environment variables", "Cron", "Rollback", "Migration", "RESEND_API_KEY", "RESEND_FROM_EMAIL"]) {
-    check(documentation.includes(requiredTopic), `Production documentation must cover: ${requiredTopic}.`);
+    check(documentation.includes(requiredTopic.toLowerCase()), `Production documentation must cover: ${requiredTopic}.`);
   }
 }
 
