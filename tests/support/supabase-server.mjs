@@ -166,7 +166,9 @@ export async function startSupabaseServer({ port = 0 } = {}) {
         : user ? { role: "authenticated", userId: user.id } : { role: "anon" };
       const prefer = request.headers.prefer ?? "";
       const { sql, params } = buildQuery(request.method, table, url.searchParams, body, prefer);
-      const { rows } = await queryAs(db, identity, sql, params);
+      // Let Postgres write the JSON, as PostgREST does, so dates and times have the same format.
+      const result = await queryAs(db, identity, `with result as (${sql}) select row_to_json(result) as row from result`, params);
+      const rows = result.rows.map((item) => item.row);
 
       if ((request.headers.accept ?? "").includes("vnd.pgrst.object")) {
         if (rows.length !== 1) {

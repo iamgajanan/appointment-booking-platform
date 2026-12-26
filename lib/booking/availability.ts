@@ -106,5 +106,6 @@ export function buildSlots({
     }
   }
 
-  return slots;
+  // A day can have several periods, in any order.
+  return slots.sort((a, b) => a.value.localeCompare(b.value));
 }

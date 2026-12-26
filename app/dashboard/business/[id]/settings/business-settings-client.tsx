@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { addBreak, type Period } from "@/lib/booking/hours";
+import ClosuresSection, { type Closure } from "./closures-section";
 
 type Business = {
   id: string;
@@ -16,7 +18,6 @@ type Business = {
 };
 
 type DbHour = { id: string; day_of_week: number; start_time: string; end_time: string };
-type Period = { startTime: string; endTime: string };
 type Day = { dayOfWeek: number; name: string; periods: Period[] };
 
 const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -26,7 +27,7 @@ const createDays = (hours: DbHour[]): Day[] => dayNames.map((name, dayOfWeek) =>
   periods: hours.filter((hour) => hour.day_of_week === dayOfWeek).map((hour) => ({ startTime: hour.start_time.slice(0, 5), endTime: hour.end_time.slice(0, 5) })),
 }));
 
-export default function BusinessSettingsClient({ business, initialHours }: { business: Business; initialHours: DbHour[] }) {
+export default function BusinessSettingsClient({ business, initialHours, initialClosures }: { business: Business; initialHours: DbHour[]; initialClosures: Closure[] }) {
   const [details, setDetails] = useState({ name: business.name, category: business.category ?? "", phone: business.phone ?? "", whatsappNumber: business.whatsapp_number ?? "", timezone: business.timezone, address: business.address ?? "", description: business.description ?? "" });
   const [days, setDays] = useState<Day[]>(() => createDays(initialHours));
   const [savingDetails, setSavingDetails] = useState(false);
@@ -40,8 +41,9 @@ export default function BusinessSettingsClient({ business, initialHours }: { bus
     setDays((current) => current.map((day) => day.dayOfWeek === dayOfWeek ? updater(day) : day));
   }
 
+  /** Opens a closed day, or splits an open one around a break. */
   function addPeriod(dayOfWeek: number) {
-    updateDay(dayOfWeek, (day) => ({ ...day, periods: [...day.periods, { startTime: "10:00", endTime: "18:00" }] }));
+    updateDay(dayOfWeek, (day) => ({ ...day, periods: day.periods.length ? addBreak(day.periods) : [{ startTime: "10:00", endTime: "18:00" }] }));
   }
 
   function removePeriod(dayOfWeek: number, index: number) {
@@ -101,13 +103,14 @@ export default function BusinessSettingsClient({ business, initialHours }: { bus
           </section>
 
           <section className="rounded-3xl border border-[#e2e9df] bg-white p-6 shadow-[0_20px_70px_rgba(50,75,55,0.05)]">
-            <div className="mb-6 flex items-start justify-between gap-4"><div><h2 className="text-xl font-semibold">Flexible working hours</h2><p className="mt-1 text-sm text-[#8a978d]">{activeDays} of 7 days configured. Add multiple periods for breaks.</p></div><span className="rounded-full bg-[#e8f1e4] px-3 py-1 text-xs font-bold text-[#5c8060]">Weekly</span></div>
+            <div className="mb-6 flex items-start justify-between gap-4"><div><h2 className="text-xl font-semibold">Flexible working hours</h2><p className="mt-1 text-sm text-[#8a978d]">{activeDays} of 7 days configured. Use “Add break” for lunch, then adjust the times.</p></div><span className="rounded-full bg-[#e8f1e4] px-3 py-1 text-xs font-bold text-[#5c8060]">Weekly</span></div>
             <div className="space-y-3">
-              {days.map((day) => <div key={day.dayOfWeek} className="rounded-2xl border border-[#e7ede3] bg-[#fbfcfa] p-4"><div className="flex items-center justify-between gap-3"><div><h3 className="font-semibold">{day.name}</h3><p className="mt-1 text-xs text-[#8a978d]">{day.periods.length ? `${day.periods.length} time period${day.periods.length > 1 ? 's' : ''}` : "Closed"}</p></div><button onClick={() => addPeriod(day.dayOfWeek)} className="rounded-full border border-[#d8e4d3] px-3 py-2 text-xs font-bold text-[#5d7c5f]">+ Add period</button></div>{day.periods.length > 0 && <div className="mt-3 space-y-2">{day.periods.map((period, index) => <div key={`${day.dayOfWeek}-${index}`} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2"><input type="time" value={period.startTime} onChange={(event) => updatePeriod(day.dayOfWeek, index, "startTime", event.target.value)} className="min-w-0 rounded-lg border border-[#dfe7db] bg-white px-2 py-2 text-sm" /><input type="time" value={period.endTime} onChange={(event) => updatePeriod(day.dayOfWeek, index, "endTime", event.target.value)} className="min-w-0 rounded-lg border border-[#dfe7db] bg-white px-2 py-2 text-sm" /><button onClick={() => removePeriod(day.dayOfWeek, index)} aria-label={`Remove ${day.name} period`} className="rounded-lg px-2 py-2 text-sm text-[#a35b5b] hover:bg-[#fff0f0]">×</button></div>)}</div>}</div>)}
+              {days.map((day) => <div key={day.dayOfWeek} className="rounded-2xl border border-[#e7ede3] bg-[#fbfcfa] p-4"><div className="flex items-center justify-between gap-3"><div><h3 className="font-semibold">{day.name}</h3><p className="mt-1 text-xs text-[#8a978d]">{day.periods.length ? `${day.periods.length} time period${day.periods.length > 1 ? 's' : ''}` : "Closed"}</p></div><button onClick={() => addPeriod(day.dayOfWeek)} className="rounded-full border border-[#d8e4d3] px-3 py-2 text-xs font-bold text-[#5d7c5f]">{day.periods.length ? "+ Add break" : "+ Open this day"}</button></div>{day.periods.length > 0 && <div className="mt-3 space-y-2">{day.periods.map((period, index) => <div key={`${day.dayOfWeek}-${index}`} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2"><input type="time" aria-label={`${day.name} period ${index + 1} opens`} value={period.startTime} onChange={(event) => updatePeriod(day.dayOfWeek, index, "startTime", event.target.value)} className="min-w-0 rounded-lg border border-[#dfe7db] bg-white px-2 py-2 text-sm" /><input type="time" aria-label={`${day.name} period ${index + 1} closes`} value={period.endTime} onChange={(event) => updatePeriod(day.dayOfWeek, index, "endTime", event.target.value)} className="min-w-0 rounded-lg border border-[#dfe7db] bg-white px-2 py-2 text-sm" /><button onClick={() => removePeriod(day.dayOfWeek, index)} aria-label={`Remove ${day.name} period ${index + 1}`} className="rounded-lg px-2 py-2 text-sm text-[#a35b5b] hover:bg-[#fff0f0]">×</button></div>)}</div>}</div>)}
             </div>
             <button onClick={saveHours} disabled={savingHours} className="mt-6 w-full rounded-full bg-[#17221d] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{savingHours ? "Saving hours..." : "Save working hours ↗"}</button>
           </section>
         </div>
+        <ClosuresSection businessId={business.id} initialClosures={initialClosures} />
       </section>
     </main>
   );

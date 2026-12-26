@@ -17,6 +17,9 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), flush: vi.fn(async
 
 import * as Sentry from "@sentry/nextjs";
 import { PATCH as updateAppointment } from "@/app/api/businesses/[id]/appointments/[appointmentId]/route";
+import { DELETE as removeClosure } from "@/app/api/businesses/[id]/closures/[closureId]/route";
+import { POST as addClosure } from "@/app/api/businesses/[id]/closures/route";
+import { PUT as saveHours } from "@/app/api/businesses/[id]/hours/route";
 import { GET as listAppointments } from "@/app/api/businesses/[id]/appointments/route";
 import { POST as createBusiness } from "@/app/api/businesses/route";
 import { GET as sendReminders } from "@/app/api/cron/appointment-reminders/route";
@@ -107,8 +110,10 @@ describe("POST /api/public/appointments", () => {
     ["an unknown business", { slug: "missing" }, 404],
     ["an inactive service", { serviceId: INACTIVE_SERVICE.id }, 400],
     ["another business's service", { serviceId: OTHER_SERVICE.id }, 400],
+    ["a holiday", { startAt: indiaTime(indiaDate(5), "10:00"), endAt: indiaTime(indiaDate(5), "10:30") }, 409],
     ["a time outside working hours", { startAt: indiaTime(day, "20:00"), endAt: indiaTime(day, "20:30") }, 409],
   ])("rejects %s", async (_name, changes, status) => {
+    await supabase.db.query("insert into business_closures (business_id, starts_on, ends_on) values ($1, $2, $2)", [BUSINESS.id, indiaDate(5)]);
     expect((await book(changes)).status).toBe(status);
     expect(await countAppointments()).toBe(0);
   });
@@ -227,6 +232,58 @@ describe("owner APIs", () => {
     await signIn(OWNER);
     expect((await patch(id, { start_at: indiaTime(day, "11:00"), end_at: indiaTime(day, "11:30") })).status).toBe(409);
     expect((await patch(id, { start_at: indiaTime(day, "20:00"), end_at: indiaTime(day, "20:30") })).status).toBe(400);
+  });
+
+  it("save a lunch break, which customers then cannot book", async () => {
+    const save = (hours: object[]) =>
+      saveHours(new Request("http://localhost/", { method: "PUT", body: JSON.stringify({ hours }) }), params(BUSINESS.id));
+    const week = (periods: [string, string][]) =>
+      [0, 1, 2, 3, 4, 5, 6].flatMap((dayOfWeek) => periods.map(([startTime, endTime]) => ({ dayOfWeek, startTime, endTime })));
+    expect((await save(week([["09:00", "13:00"]]))).status).toBe(401);
+
+    await signIn(OWNER);
+    // Saved out of order on purpose: customers must still see times in order.
+    expect((await save(week([["14:00", "17:00"], ["09:00", "13:00"]]))).status).toBe(200);
+    const response = await getAvailability(new Request(`http://localhost/?slug=${BUSINESS.slug}&date=${day}`));
+    const labels = (await response.json()).slots.map((slot: { label: string }) => slot.label);
+    expect(labels).toHaveLength(14);
+    expect(labels.slice(6, 10)).toEqual(["12:00 PM", "12:30 PM", "2:00 PM", "2:30 PM"]);
+
+    const overlap = await save(week([["09:00", "13:00"], ["12:00", "17:00"]]));
+    expect(overlap.status).toBe(400);
+    expect((await overlap.json()).error).toBe("Sunday: time periods must not overlap.");
+    const { rows } = await supabase.db.query<{ count: number }>("select count(*)::int as count from business_hours where business_id = $1", [BUSINESS.id]);
+    expect(rows[0].count).toBe(14);
+  });
+
+  it("add and remove a day off", async () => {
+    const add = (body: object, businessId = BUSINESS.id) =>
+      addClosure(new Request("http://localhost/", { method: "POST", body: JSON.stringify(body) }), params(businessId));
+    const availability = async () =>
+      (await getAvailability(new Request(`http://localhost/?slug=${BUSINESS.slug}&date=${day}`))).json();
+    expect((await add({ startsOn: day })).status).toBe(401);
+
+    await insertAppointment();
+    await signIn(OWNER);
+    expect((await add({ startsOn: day }, OTHER_BUSINESS.id)).status).toBe(404);
+    expect((await add({ startsOn: "2027-02-30" })).status).toBe(400);
+    expect((await add({ startsOn: indiaDate(-2) })).status).toBe(400);
+    expect((await add({ startsOn: day, endsOn: indiaDate(1) })).status).toBe(400);
+
+    const added = await add({ startsOn: day, reason: "Diwali" });
+    expect(added.status).toBe(201);
+    const { closure, existingBookings } = await added.json();
+    expect(existingBookings).toBe(1);
+    expect(await availability()).toMatchObject({ slots: [], closed: { reason: "Diwali" } });
+
+    const remove = (businessId: string) =>
+      removeClosure(new Request("http://localhost/", { method: "DELETE" }), { params: Promise.resolve({ id: businessId, closureId: closure.id }) });
+    await signIn(OTHER_OWNER);
+    expect((await remove(BUSINESS.id)).status).toBe(404);
+    expect((await remove(OTHER_BUSINESS.id)).status).toBe(404);
+    await signIn(OWNER);
+    expect((await remove(BUSINESS.id)).status).toBe(200);
+    expect((await availability()).slots).toHaveLength(15);
   });
 
   it("create a business with its booking settings", async () => {

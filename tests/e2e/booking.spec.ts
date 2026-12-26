@@ -41,6 +41,33 @@ test.describe("a customer in another timezone", () => {
   });
 });
 
+test("an owner adds a lunch break and a holiday that customers see", async ({ page }) => {
+  const day = indiaDate(3);
+  const weekday = new Date(`${day}T00:00:00Z`).toLocaleDateString("en", { weekday: "long", timeZone: "UTC" });
+  await page.goto("/login");
+  await signIn(page);
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto(`/dashboard/business/${BUSINESS.id}/settings`);
+
+  const dayCard = page.locator("div.rounded-2xl", { has: page.getByRole("heading", { name: weekday, exact: true }) });
+  await dayCard.getByRole("button", { name: "+ Add break" }).click();
+  await expect(page.getByLabel(`${weekday} period 2 opens`)).toHaveValue("14:00");
+  await page.getByRole("button", { name: /save working hours/i }).click();
+  await expect(page.getByText("Working hours saved successfully.")).toBeVisible();
+
+  await page.getByLabel("First day").fill(indiaDate(4));
+  await page.getByLabel("Reason (optional)").fill("Diwali");
+  await page.getByRole("button", { name: "Add day off" }).click();
+  await expect(page.getByText("Day off saved. Customers can no longer book these dates.")).toBeVisible();
+
+  await page.goto(`/book/${BUSINESS.slug}`);
+  await page.getByLabel("Choose date").fill(day);
+  await expect(page.getByRole("button", { name: "2:00 PM", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "1:00 PM", exact: true })).toHaveCount(0);
+  await page.getByLabel("Choose date").fill(indiaDate(4));
+  await expect(page.getByText("Closed on this date: Diwali. Try another day.")).toBeVisible();
+});
+
 test("visitors are sent from the dashboard to login", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);
