@@ -14,8 +14,10 @@ const PUBLIC_ROUTES = [
   "/forgot-password",
   "/login",
   "/manage/[token]",
+  "/privacy",
   "/reset-password",
   "/signup",
+  "/terms",
 ];
 
 const routes = readdirSync("app", { recursive: true, encoding: "utf8" })
