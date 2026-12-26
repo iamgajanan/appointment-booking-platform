@@ -36,6 +36,7 @@ export default function SignupPage() {
         <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Create a password" minLength={6} required /></label>
         {error && <p className="auth-error" role="alert">{error}</p>}{message && <p className="auth-success" role="status">{message}</p>}
         <button className="button button-dark" type="submit" disabled={loading}>{loading ? "Creating account…" : "Create account ↗"}</button>
+        <p className="legal-note">By creating an account, you agree to the <Link href="/terms">terms of use</Link> and <Link href="/privacy">privacy policy</Link>.</p>
       </form>
       <p className="auth-bottom">Already have an account? <Link href="/login">Log in</Link></p><Link href="/" className="back-link">← Back to website</Link>
     </div></main>

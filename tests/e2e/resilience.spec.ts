@@ -14,6 +14,16 @@ test("unknown pages show the 404 page", async ({ page }) => {
   await expect(page).toHaveURL("/");
 });
 
+test("the homepage leads to the legal pages and only sells what exists", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Coming soon")).toHaveCount(2);
+  await expect(page.getByText(/webhook|calendar integration/i)).toHaveCount(0);
+  await page.getByRole("link", { name: "Privacy", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Privacy policy" })).toBeVisible();
+  await page.getByRole("link", { name: "Terms of use" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Terms of use" })).toBeVisible();
+});
+
 test("unknown booking links explain what to do", async ({ page }) => {
   const response = await page.goto("/book/no-such-business");
   expect(response?.status()).toBe(404);
@@ -45,7 +55,7 @@ test("pages send security headers and a fresh nonce", async ({ request }) => {
   expect(second.headers()["content-security-policy"]).not.toContain(nonce);
 });
 
-for (const path of ["/", "/login", "/signup", "/forgot-password", `/book/${BUSINESS.slug}`, "/no-such-page"]) {
+for (const path of ["/", "/login", "/signup", "/forgot-password", "/privacy", "/terms", `/book/${BUSINESS.slug}`, "/no-such-page"]) {
   test(`the content security policy does not break ${path}`, async ({ page }) => {
     const problems: string[] = [];
     page.on("console", (message) => {
