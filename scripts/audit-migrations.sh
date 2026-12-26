@@ -16,20 +16,12 @@ if [[ -z "${PGPASSWORD:-}" ]]; then
   exit 1
 fi
 
-# GitHub runners need the IPv4 session pooler. A region has more than one pooler
-# cluster, and only the right one recognises the project.
+# GitHub runners need the IPv4 session pooler. This host is specific to the project:
+# in the Supabase dashboard it is under Connect > Session pooler.
+host="aws-0-ap-south-1.pooler.supabase.com"
 export PGSSLMODE=require PGCONNECT_TIMEOUT=15 PGOPTIONS="-c default_transaction_read_only=on"
-applied=""
-for host in aws-0-ap-south-1.pooler.supabase.com aws-1-ap-south-1.pooler.supabase.com; do
-  if applied="$(psql --no-psqlrc --no-password --host "$host" --port 5432 --username "postgres.$project_ref" --dbname postgres \
-    --tuples-only --no-align --command "select version from supabase_migrations.schema_migrations")"; then
-    echo "Connected through $host."
-    break
-  fi
-  applied=""
-done
-
-if [[ -z "$applied" ]]; then
+if ! applied="$(psql --no-psqlrc --no-password --host "$host" --port 5432 --username "postgres.$project_ref" --dbname postgres \
+  --tuples-only --no-align --command "select version from supabase_migrations.schema_migrations")"; then
   echo "::error::Could not read the migration history. If the log says 'password authentication failed', update the SUPABASE_DB_PASSWORD secret."
   exit 1
 fi
