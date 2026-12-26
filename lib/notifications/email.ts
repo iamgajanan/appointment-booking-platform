@@ -38,11 +38,14 @@ export async function sendAppointmentEmail(input: AppointmentEmailInput) {
   const serviceName = escapeHtml(input.serviceName || "Appointment");
   const statusLabel = escapeHtml(input.status.charAt(0).toUpperCase() + input.status.slice(1));
   const subject = `${input.businessName}: Appointment ${input.status.charAt(0).toUpperCase() + input.status.slice(1)}`;
+  const intro = input.status === "reminder"
+    ? `This is a reminder of your upcoming appointment with <strong>${businessName}</strong>.`
+    : `Your appointment with <strong>${businessName}</strong> is <strong>${statusLabel.toLowerCase()}</strong>.`;
   const html = `
     <div style="font-family:Arial,sans-serif;line-height:1.6;color:#17211b">
       <h2>${escapeHtml(subject)}</h2>
       <p>Hi ${customerName},</p>
-      <p>Your appointment with <strong>${businessName}</strong> is <strong>${statusLabel.toLowerCase()}</strong>.</p>
+      <p>${intro}</p>
       <p><strong>Service:</strong> ${serviceName}<br/>
       <strong>Date & time:</strong> ${formatDate(input.startAt)}<br/>
       <strong>End time:</strong> ${formatDate(input.endAt)}</p>
