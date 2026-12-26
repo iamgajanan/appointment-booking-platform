@@ -49,6 +49,42 @@ describe("booking rules enforced by the database", () => {
     await expect(book(booking)).rejects.toThrow(message);
   });
 
+  describe("past appointments", () => {
+    async function insertPast(status = "confirmed") {
+      await db.exec("alter table appointments disable trigger validate_appointment_booking_trigger");
+      try {
+        const { rows } = await db.query<{ id: string }>(
+          "insert into appointments (business_id, service_id, customer_name, start_at, end_at, status) values ($1, $2, 'Asha', now() - interval '2 hours', now() - interval '90 minutes', $3) returning id",
+          [BUSINESS.id, SERVICE.id, status],
+        );
+        return rows[0].id;
+      } finally {
+        await db.exec("alter table appointments enable trigger validate_appointment_booking_trigger");
+      }
+    }
+
+    it("can be marked completed", async () => {
+      const id = await insertPast();
+      await expect(db.query("update appointments set status = 'completed' where id = $1", [id])).resolves.toBeDefined();
+    });
+
+    it("do not stop their service being deleted", async () => {
+      const id = await insertPast();
+      await db.query("delete from services where id = $1", [SERVICE.id]);
+      const { rows } = await db.query("select service_id from appointments where id = $1", [id]);
+      expect(rows).toEqual([{ service_id: null }]);
+    });
+
+    it("cannot be reinstated after cancellation or moved to another past time", async () => {
+      const cancelled = await insertPast("cancelled");
+      await expect(db.query("update appointments set status = 'confirmed' where id = $1", [cancelled])).rejects.toThrow(/in the future/);
+      const confirmed = await insertPast();
+      await expect(
+        db.query("update appointments set start_at = start_at - interval '1 day', end_at = end_at - interval '1 day' where id = $1", [confirmed]),
+      ).rejects.toThrow(/in the future/);
+    });
+  });
+
   it("allows only one reminder claim per appointment", async () => {
     const { rows } = await book();
     const claim = () => db.query("insert into notification_logs (appointment_id, notification_type) values ($1, '24_hour_reminder')", [rows[0].id]);
@@ -63,7 +99,7 @@ describe("row-level security", () => {
   const anon = { role: "anon" };
   beforeEach(async () => { await book(); });
 
-  it.each(["businesses", "appointments", "services", "business_booking_settings"])("hides %s from visitors", async (table) => {
+  it.each(["businesses", "appointments", "services", "business_booking_settings", "business_hours"])("hides %s from visitors", async (table) => {
     expect((await queryAs(db, anon, `select * from ${table}`)).rows).toEqual([]);
   });
 

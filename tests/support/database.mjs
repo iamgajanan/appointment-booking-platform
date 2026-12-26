@@ -27,12 +27,7 @@ const PLATFORM_SQL = `
   create function public.create_workspace_project(text, text) returns void language sql as $$ $$;
 `;
 
-// The live businesses table has these columns, but no migration here creates them.
-const SHARED_PROJECT_SQL = `
-  alter table public.businesses
-    add column business_id text,
-    add column business_name text,
-    add column calendar_id text;
+const GRANTS_SQL = `
   grant usage on schema public, auth to anon, authenticated, service_role;
   grant all on all tables in schema public to anon, authenticated, service_role;
 `;
@@ -48,7 +43,7 @@ export async function createTestDatabase() {
       throw new Error(`Migration ${file} failed: ${error.message}`, { cause: error });
     }
   }
-  await db.exec(SHARED_PROJECT_SQL);
+  await db.exec(GRANTS_SQL);
   return db;
 }
 
