@@ -222,12 +222,10 @@ Configure these secrets in the repository settings when CI needs access to Supab
 ```text
 NEXT_PUBLIC_SUPABASE_URL
 NEXT_PUBLIC_SUPABASE_ANON_KEY
-SUPABASE_ACCESS_TOKEN
 SUPABASE_DB_PASSWORD
-SUPABASE_PROJECT_REF
 ```
 
-The workflows contain safe CI fallback values for the public Supabase build variables. Supabase migration credentials must be configured as GitHub Actions secrets for migration jobs to work.
+The workflows contain safe CI fallback values for the public Supabase build variables. The migration audit needs `SUPABASE_DB_PASSWORD`.
 
 Do not store Resend API keys, cron secrets, service-role keys, or database passwords in the repository files.
 
