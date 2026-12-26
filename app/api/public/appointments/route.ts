@@ -1,5 +1,5 @@
-import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
+import { reportFailure } from "@/lib/monitoring/report-failure";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
@@ -74,7 +74,12 @@ export async function POST(request: Request) {
       .eq("slug", normalizedSlug)
       .maybeSingle();
 
-    if (businessError || !business) {
+    if (businessError) {
+      await reportFailure("Load business for booking", { code: businessError.code });
+      return NextResponse.json({ error: "Unable to create appointment" }, { status: 503 });
+    }
+
+    if (!business) {
       return NextResponse.json({ error: "Business not found" }, { status: 404 });
     }
 
@@ -105,6 +110,7 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (conflictError) {
+      await reportFailure("Check booking conflicts", { code: conflictError.code });
       return NextResponse.json({ error: "Unable to verify availability" }, { status: 503 });
     }
 
@@ -134,6 +140,7 @@ export async function POST(request: Request) {
       if (/service is not available|business is not accepting/i.test(error.message)) {
         return NextResponse.json({ error: "This appointment is not available for the selected service or business" }, { status: 400 });
       }
+      await reportFailure("Create booking", { code: error.code });
       return NextResponse.json({ error: "Unable to create appointment" }, { status: 400 });
     }
 
@@ -160,7 +167,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ appointment }, { status: 201 });
   } catch (error) {
     // Anything that reaches here is our fault, not the customer's.
-    Sentry.captureException(error);
+    await reportFailure("Create booking", { error });
     return NextResponse.json({ error: "Unable to create appointment" }, { status: 500 });
   }
 }
