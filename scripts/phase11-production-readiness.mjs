@@ -22,7 +22,6 @@ const workflow = read(".github/workflows/ci.yml");
 check(gitignore.includes(".env*"), "Environment files must remain ignored by git.");
 check(gitignore.includes("*.pem"), "Private key files must remain ignored by git.");
 check(workflow.includes("secrets.NEXT_PUBLIC_SUPABASE_URL"), "CI must source the public Supabase URL from GitHub secrets with a CI fallback.");
-check(workflow.includes("secrets.SUPABASE_ACCESS_TOKEN"), "Migration CI must use the Supabase access token secret.");
 check(workflow.includes("secrets.SUPABASE_DB_PASSWORD"), "Migration CI must use the Supabase database password secret.");
 check(!/sk-[A-Za-z0-9]{20,}|re_[A-Za-z0-9]{20,}|SUPABASE_ACCESS_TOKEN\s*[:=]\s*["'][^$]/.test(workflow), "CI must not contain hardcoded service secrets.");
 
@@ -44,9 +43,11 @@ check(workflow.includes("npm run lint"), "CI must run lint.");
 check(workflow.includes("npm run test:phase9"), "CI must run Phase 9 regression checks.");
 check(workflow.includes("npm run test:phase10"), "CI must run Phase 10 checks.");
 check(workflow.includes("npm run build"), "CI must run the production build.");
-check(workflow.includes("supabase migration list --remote"), "CI must audit remote Supabase migration history.");
-check(!workflow.includes("supabase db push"), "CI must not automatically apply migrations to the shared Supabase project.");
-check(!workflow.includes("supabase migration repair"), "CI must not rewrite the shared Supabase migration history.");
+const migrationAudit = read("scripts/audit-migrations.sh");
+check(workflow.includes("scripts/audit-migrations.sh"), "CI must audit remote Supabase migration history.");
+check(migrationAudit.includes("default_transaction_read_only=on"), "The migration audit must be read-only.");
+check(!(workflow + migrationAudit).includes("supabase db push"), "CI must not automatically apply migrations to the shared Supabase project.");
+check(!(workflow + migrationAudit).includes("supabase migration repair"), "CI must not rewrite the shared Supabase migration history.");
 
 // 11D: deployment, cron, and rollback documentation contract.
 const productionDoc = "docs/production-readiness.md";
