@@ -27,6 +27,8 @@ Configure production values in the hosting provider's encrypted environment sett
 - `RESEND_API_KEY`
 - `RESEND_FROM_EMAIL`
 - `CRON_SECRET`
+- `NEXT_PUBLIC_SENTRY_DSN` for error reporting (optional)
+- `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` for rate limits shared across instances (recommended)
 
 Public browser variables may use the `NEXT_PUBLIC_` prefix. Service credentials, Resend credentials, database credentials, and cron secrets must remain server-side or in CI secrets.
 
@@ -71,7 +73,7 @@ Complete these only when preparing the production release:
 - [ ] Verify dashboard and API behavior in the deployed environment.
 - [ ] Review deployment and runtime logs.
 - [ ] Confirm backup and rollback procedures are available.
-- [ ] Confirm the final CI and Phase 11 workflow runs are successful.
+- [ ] Confirm the final CI workflow run is successful.
 
 ## Related documentation
 

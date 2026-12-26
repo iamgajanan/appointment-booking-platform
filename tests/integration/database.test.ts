@@ -1,0 +1,82 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createTestDatabase, queryAs } from "../support/database.mjs";
+import {
+  BUSINESS, INACTIVE_SERVICE, indiaDate, indiaTime, OTHER_BUSINESS, OTHER_OWNER, OTHER_SERVICE, OWNER, seed, SERVICE,
+} from "../support/fixtures.mjs";
+
+let db: PGlite;
+const day = indiaDate(3);
+
+beforeAll(async () => { db = await createTestDatabase(); });
+beforeEach(() => seed(db));
+afterAll(() => db.close());
+
+type Booking = { start?: string; end?: string; date?: string; service?: string | null; status?: string };
+function book({ start = "10:00", end = "10:30", date = day, service = SERVICE.id, status = "confirmed" }: Booking = {}) {
+  return db.query<{ id: string }>(
+    "insert into appointments (business_id, service_id, customer_name, start_at, end_at, status) values ($1, $2, 'Asha', $3, $4, $5) returning id",
+    [BUSINESS.id, service, indiaTime(date, start), indiaTime(date, end), status],
+  );
+}
+
+describe("booking rules enforced by the database", () => {
+  it("accepts a valid booking", async () => {
+    expect((await book()).rows).toHaveLength(1);
+  });
+
+  it("rejects overlaps but allows back-to-back bookings", async () => {
+    await book();
+    await expect(book({ start: "10:15", end: "10:45" })).rejects.toThrow(/appointments_no_overlapping_active/);
+    await expect(book({ start: "10:30", end: "11:00" })).resolves.toBeDefined();
+  });
+
+  it("frees the slot when a booking is cancelled", async () => {
+    const { rows } = await book();
+    await db.query("update appointments set status = 'cancelled' where id = $1", [rows[0].id]);
+    await expect(book()).resolves.toBeDefined();
+  });
+
+  it.each([
+    ["before opening", { start: "08:30", end: "09:00" }, /outside business hours/],
+    ["past closing", { start: "16:45", end: "17:15" }, /outside business hours/],
+    ["the wrong duration", { end: "11:00" }, /duration does not match/],
+    ["the past", { date: indiaDate(-1) }, /in the future/],
+    ["beyond the booking window", { date: indiaDate(40) }, /booking window/],
+    ["an inactive service", { service: INACTIVE_SERVICE.id }, /not available/],
+    ["another business's service", { service: OTHER_SERVICE.id }, /not available/],
+  ])("rejects %s", async (_name, booking, message) => {
+    await expect(book(booking)).rejects.toThrow(message);
+  });
+
+  it("allows only one reminder claim per appointment", async () => {
+    const { rows } = await book();
+    const claim = () => db.query("insert into notification_logs (appointment_id, notification_type) values ($1, '24_hour_reminder')", [rows[0].id]);
+    await claim();
+    await expect(claim()).rejects.toThrow(/unique/);
+  });
+});
+
+describe("row-level security", () => {
+  const owner = { role: "authenticated", userId: OWNER.id };
+  const other = { role: "authenticated", userId: OTHER_OWNER.id };
+  const anon = { role: "anon" };
+  beforeEach(async () => { await book(); });
+
+  it.each(["businesses", "appointments", "services", "business_booking_settings"])("hides %s from visitors", async (table) => {
+    expect((await queryAs(db, anon, `select * from ${table}`)).rows).toEqual([]);
+  });
+
+  it("shows owners only their own appointments", async () => {
+    expect((await queryAs(db, owner, "select * from appointments")).rows).toHaveLength(1);
+    expect((await queryAs(db, other, "select * from appointments")).rows).toEqual([]);
+  });
+
+  it("stops owners changing another business", async () => {
+    const update = await queryAs(db, other, "update businesses set name = 'Taken' where id = $1 returning id", [BUSINESS.id]);
+    expect(update.rows).toEqual([]);
+    await expect(
+      queryAs(db, owner, "insert into services (business_id, name) values ($1, 'Injected')", [OTHER_BUSINESS.id]),
+    ).rejects.toThrow(/row-level security/);
+  });
+});

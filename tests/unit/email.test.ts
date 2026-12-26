@@ -1,0 +1,43 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { sendAppointmentEmail } from "@/lib/notifications/email";
+
+const input = {
+  customerName: "<script>alert(1)</script>",
+  customerEmail: "asha@example.com",
+  businessName: "Asha & Sons",
+  serviceName: "Consultation",
+  startAt: "2027-03-10T03:30:00Z",
+  endAt: "2027-03-10T04:00:00Z",
+  status: "confirmed",
+};
+
+beforeEach(() => {
+  vi.stubEnv("RESEND_API_KEY", "test-key");
+  vi.stubEnv("RESEND_FROM_EMAIL", "bookings@example.com");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+it("sends an escaped email with the time in India", async () => {
+  const fetchMock = vi.fn<typeof fetch>(async () => new Response("{}"));
+  vi.stubGlobal("fetch", fetchMock);
+  expect(await sendAppointmentEmail(input)).toEqual({ sent: true, skipped: false });
+
+  const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+  expect(body).toMatchObject({ to: ["asha@example.com"], subject: "Asha & Sons: Appointment Confirmed" });
+  expect(body.html).not.toContain("<script>");
+  expect(body.html).toContain("Asha &amp; Sons");
+  expect(body.html).toMatch(/9:00\sam/i);
+});
+
+it("skips when there is no recipient or no configuration", async () => {
+  expect(await sendAppointmentEmail({ ...input, customerEmail: null })).toEqual({ sent: false, skipped: true });
+  vi.stubEnv("RESEND_API_KEY", "");
+  expect(await sendAppointmentEmail(input)).toEqual({ sent: false, skipped: true });
+});
+
+it("reports provider and network failures without throwing", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
+  expect(await sendAppointmentEmail(input)).toEqual({ sent: false, skipped: false });
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+  expect(await sendAppointmentEmail(input)).toEqual({ sent: false, skipped: false });
+});
