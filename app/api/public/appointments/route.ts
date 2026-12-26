@@ -134,7 +134,7 @@ export async function POST(request: Request) {
       .single();
 
     if (error) {
-      if (error.code === "23P01" || /overlap|outside business hours|duration|future|booking window/i.test(error.message)) {
+      if (error.code === "23P01" || /overlap|outside business hours|closed on this date|duration|future|booking window/i.test(error.message)) {
         return NextResponse.json({ error: "This appointment is not available for the selected time" }, { status: 409 });
       }
       if (/service is not available|business is not accepting/i.test(error.message)) {

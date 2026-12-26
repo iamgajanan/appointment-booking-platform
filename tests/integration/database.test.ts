@@ -49,6 +49,24 @@ describe("booking rules enforced by the database", () => {
     await expect(book(booking)).rejects.toThrow(message);
   });
 
+  it("rejects bookings on closed dates, including both ends", async () => {
+    await db.query("insert into business_closures (business_id, starts_on, ends_on) values ($1, $2, $3)", [BUSINESS.id, indiaDate(3), indiaDate(4)]);
+    await expect(book({ date: indiaDate(3) })).rejects.toThrow(/closed on this date/);
+    await expect(book({ date: indiaDate(4) })).rejects.toThrow(/closed on this date/);
+    await expect(book({ date: indiaDate(5) })).resolves.toBeDefined();
+  });
+
+  it("rejects bookings during a break", async () => {
+    await db.query("delete from business_hours where business_id = $1", [BUSINESS.id]);
+    await db.query(
+      "insert into business_hours (business_id, day_of_week, start_time, end_time) select $1, day, t.s::time, t.e::time from generate_series(0, 6) day, (values ('09:00', '13:00'), ('14:00', '17:00')) t(s, e)",
+      [BUSINESS.id],
+    );
+    await expect(book({ start: "13:00", end: "13:30" })).rejects.toThrow(/outside business hours/);
+    await expect(book({ start: "12:45", end: "13:15" })).rejects.toThrow(/outside business hours/);
+    await expect(book({ start: "14:00", end: "14:30" })).resolves.toBeDefined();
+  });
+
   describe("past appointments", () => {
     async function insertPast(status = "confirmed") {
       await db.exec("alter table appointments disable trigger validate_appointment_booking_trigger");
@@ -97,9 +115,12 @@ describe("row-level security", () => {
   const owner = { role: "authenticated", userId: OWNER.id };
   const other = { role: "authenticated", userId: OTHER_OWNER.id };
   const anon = { role: "anon" };
-  beforeEach(async () => { await book(); });
+  beforeEach(async () => {
+    await book();
+    await db.query("insert into business_closures (business_id, starts_on, ends_on) values ($1, $2, $2)", [BUSINESS.id, indiaDate(9)]);
+  });
 
-  it.each(["businesses", "appointments", "services", "business_booking_settings", "business_hours"])("hides %s from visitors", async (table) => {
+  it.each(["businesses", "appointments", "services", "business_booking_settings", "business_hours", "business_closures"])("hides %s from visitors", async (table) => {
     expect((await queryAs(db, anon, `select * from ${table}`)).rows).toEqual([]);
   });
 
@@ -111,6 +132,9 @@ describe("row-level security", () => {
   it("stops owners changing another business", async () => {
     const update = await queryAs(db, other, "update businesses set name = 'Taken' where id = $1 returning id", [BUSINESS.id]);
     expect(update.rows).toEqual([]);
+    await expect(
+      queryAs(db, other, "insert into business_closures (business_id, starts_on, ends_on) values ($1, '2030-01-01', '2030-01-01')", [BUSINESS.id]),
+    ).rejects.toThrow(/row-level security/);
     await expect(
       queryAs(db, owner, "insert into services (business_id, name) values ($1, 'Injected')", [OTHER_BUSINESS.id]),
     ).rejects.toThrow(/row-level security/);

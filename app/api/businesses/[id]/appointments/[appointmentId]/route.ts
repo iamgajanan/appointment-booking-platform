@@ -12,6 +12,7 @@ function isValidDate(value: string) {
 function getDatabaseErrorMessage(message: string) {
   if (message.includes("Appointments must be scheduled in the future")) return "Appointments must be scheduled in the future";
   if (message.includes("outside business hours")) return "The selected time is outside business hours";
+  if (message.includes("closed on this date")) return "The business is closed on that date";
   if (message.includes("duration does not match")) return "The selected time must match the service duration";
   if (message.includes("booking window")) return "The selected time is outside the allowed booking window";
   if (message.includes("appointments_no_overlapping_active") || message.includes("conflicting key value")) return "This time overlaps another appointment";

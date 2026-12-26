@@ -1,15 +1,22 @@
 import { NextResponse } from "next/server";
+import { findPeriodProblem } from "@/lib/booking/hours";
 import { createClient } from "@/lib/supabase/server";
 
 type HourInput = { dayOfWeek: number; startTime: string; endTime: string };
 
-const isValidHour = (hour: HourInput) =>
-  Number.isInteger(hour.dayOfWeek) &&
-  hour.dayOfWeek >= 0 &&
-  hour.dayOfWeek <= 6 &&
-  /^([01]\d|2[0-3]):[0-5]\d$/.test(hour.startTime) &&
-  /^([01]\d|2[0-3]):[0-5]\d$/.test(hour.endTime) &&
-  hour.startTime < hour.endTime;
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+function isHourInput(value: unknown): value is HourInput {
+  const hour = value as HourInput | null;
+  return (
+    typeof hour === "object" &&
+    hour !== null &&
+    Number.isInteger(hour.dayOfWeek) &&
+    hour.dayOfWeek in DAY_NAMES &&
+    typeof hour.startTime === "string" &&
+    typeof hour.endTime === "string"
+  );
+}
 
 export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
@@ -34,14 +41,14 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  if (!Array.isArray(body.hours) || body.hours.length > 7) {
-    return NextResponse.json({ error: "hours must be an array containing at most seven entries" }, { status: 400 });
+  if (!Array.isArray(body.hours) || !body.hours.every(isHourInput)) {
+    return NextResponse.json({ error: "hours must be a list of days with start and end times" }, { status: 400 });
   }
 
-  const hours = body.hours as HourInput[];
-  const uniqueDays = new Set(hours.map((hour) => hour.dayOfWeek));
-  if (uniqueDays.size !== hours.length || !hours.every(isValidHour)) {
-    return NextResponse.json({ error: "Each day must be unique and contain a valid time range" }, { status: 400 });
+  const hours = body.hours;
+  for (const [dayOfWeek, dayName] of DAY_NAMES.entries()) {
+    const problem = findPeriodProblem(hours.filter((hour) => hour.dayOfWeek === dayOfWeek));
+    if (problem) return NextResponse.json({ error: `${dayName}: ${problem}.` }, { status: 400 });
   }
 
   const { error: deleteError } = await supabase.from("business_hours").delete().eq("business_id", id);

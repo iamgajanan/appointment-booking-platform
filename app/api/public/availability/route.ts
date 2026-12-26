@@ -42,7 +42,7 @@ export async function GET(request: Request) {
 
   const timezone = business.timezone || "UTC";
   const day = localDayBounds(date, timezone);
-  const [settings, service, hours, appointments] = await Promise.all([
+  const [settings, service, hours, appointments, closure] = await Promise.all([
     supabase
       .from("business_booking_settings")
       .select("appointment_duration_minutes, slot_interval_minutes, buffer_minutes")
@@ -67,13 +67,25 @@ export async function GET(request: Request) {
       .lt("start_at", day.to)
       .gt("end_at", day.from)
       .neq("status", "cancelled"),
+    supabase
+      .from("business_closures")
+      .select("reason")
+      .eq("business_id", business.id)
+      .lte("starts_on", date)
+      .gte("ends_on", date)
+      .limit(1)
+      .maybeSingle(),
   ]);
 
   // Guessing after a failed read could offer a time that is already taken.
-  const loadError = settings.error ?? service.error ?? hours.error ?? appointments.error;
+  const loadError = settings.error ?? service.error ?? hours.error ?? appointments.error ?? closure.error;
   if (loadError) {
     await reportFailure("Load availability", { code: loadError.code });
     return NextResponse.json({ error: "Unable to load availability" }, { status: 503 });
+  }
+
+  if (closure.data) {
+    return NextResponse.json({ business, date, slots: [], closed: { reason: closure.data.reason } });
   }
 
   const slots = buildSlots({
