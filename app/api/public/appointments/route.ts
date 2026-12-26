@@ -1,4 +1,6 @@
+import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
+import { enforceRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
 
@@ -19,8 +21,17 @@ function isValidPhone(value: string): boolean {
 }
 
 export async function POST(request: Request) {
+  const limited = await enforceRateLimit(request, RATE_LIMITS.publicBooking);
+  if (limited) return limited;
+
+  let body;
   try {
-    const body = await request.json();
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid booking request" }, { status: 400 });
+  }
+
+  try {
     const { slug, serviceId, customerName, customerPhone, customerEmail, startAt, endAt } = body ?? {};
 
     const normalizedName = typeof customerName === "string" ? customerName.trim() : "";
@@ -147,7 +158,9 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ appointment }, { status: 201 });
-  } catch {
-    return NextResponse.json({ error: "Invalid booking request" }, { status: 400 });
+  } catch (error) {
+    // Anything that reaches here is our fault, not the customer's.
+    Sentry.captureException(error);
+    return NextResponse.json({ error: "Unable to create appointment" }, { status: 500 });
   }
 }

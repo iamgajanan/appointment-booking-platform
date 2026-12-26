@@ -27,7 +27,7 @@ Business owners can manage appointments, customers, availability, rescheduling, 
 - Business-level authorization and cross-business data isolation
 - Responsive dashboard UI
 - Accessibility and regression checks
-- Supabase database migrations managed through GitHub Actions
+- Supabase migration history audited (read-only) through GitHub Actions
 
 ## Technology Stack
 
@@ -38,13 +38,15 @@ Business owners can manage appointments, customers, availability, rescheduling, 
 - **Database:** PostgreSQL through Supabase
 - **Email provider:** Resend
 - **CI/CD checks:** GitHub Actions
-- **Runtime used by CI:** Node.js 20
+- **Testing:** Vitest, Playwright
+- **Error monitoring:** Sentry
+- **Runtime used by CI:** Node.js 24
 
 ## Requirements
 
 Install the following before starting development:
 
-- Node.js 20 or a compatible supported Node.js version
+- Node.js 22.12 or later (CI uses 24)
 - npm
 - A Supabase project
 - A Resend account if email notifications are required
@@ -75,7 +77,18 @@ NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 RESEND_API_KEY=your_resend_api_key
 RESEND_FROM_EMAIL=your_verified_sender_email
+SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 ```
+
+`SUPABASE_SERVICE_ROLE_KEY` is server-only. The public booking page and its APIs need it.
+
+Optional:
+
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_SENTRY_DSN` | Turns on error reporting. Without it, Sentry does nothing. |
+| `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` | Upload source maps at build time, for readable stack traces. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Share rate limits across server instances. `KV_REST_API_URL` and `KV_REST_API_TOKEN` also work. |
 
 Use the Supabase project URL and anon key from the Supabase dashboard. Configure the Resend values only when email functionality is needed.
 
@@ -97,6 +110,9 @@ Open [http://localhost:3000](http://localhost:3000).
 | `npm run lint` | Run ESLint |
 | `npm run build` | Create a Next.js production build |
 | `npm run start` | Start the Next.js production server after a build |
+| `npm run typecheck` | Check types |
+| `npm test` | Run unit and integration tests (Vitest) |
+| `npm run test:e2e` | Build the app and run browser tests (Playwright) |
 | `npm run test:phase9` | Run regression and security-oriented Phase 9 checks |
 | `npm run test:phase10` | Run responsive and accessibility checks |
 | `npm run test:phase11` | Run production-readiness static checks |
@@ -105,12 +121,21 @@ Recommended local verification sequence:
 
 ```bash
 npm run lint
+npm run typecheck
+npm test
 npm run test:phase9
 npm run test:phase10
 npm run test:phase11
-npm run build
-npm run start
+npm run test:e2e
 ```
+
+### Tests
+
+- `tests/unit` covers isolated logic.
+- `tests/integration` runs the API routes and the repository's real migrations against an in-process Postgres.
+- `tests/e2e` drives a production build in Chromium.
+
+No test connects to a real Supabase project. `tests/support` serves the same database over a small stand-in for Supabase's HTTP API. Run `npx playwright install chromium` once before the browser tests, or set `PLAYWRIGHT_CHANNEL=chrome` to use an installed Chrome.
 
 ## Supabase Configuration
 
@@ -139,11 +164,7 @@ supabase db push
 
 Use the correct database password and Supabase access token through secure environment variables or the CLI prompt. Never commit database passwords or access tokens.
 
-The project CI workflow links the Supabase project, repairs known legacy migration history, and runs:
-
-```bash
-supabase db push
-```
+CI never applies migrations: the Supabase project is shared with other applications. See the [production readiness runbook](docs/production-readiness.md#migration).
 
 Review migration output whenever a schema change is introduced.
 
@@ -188,27 +209,11 @@ Before enabling scheduled reminders:
 
 ## GitHub Actions and CI
 
-The repository contains two workflows:
-
-- `.github/workflows/ci.yml`
-- `.github/workflows/phase11.yml`
-
-### Main CI workflow
-
-The main CI workflow runs on pushes and pull requests targeting `main`. It performs the following checks:
-
-1. Checks out the repository.
-2. Sets up Node.js 20.
-3. Installs dependencies.
-4. Runs lint.
-5. Runs Phase 9 regression checks.
-6. Runs Phase 10 responsive and accessibility checks.
-7. Builds the Next.js application.
-8. On pushes to `main` or manual workflow execution, links Supabase and applies migrations after the build succeeds.
-
-### Phase 11 workflow
-
-The Phase 11 workflow runs lint, Phase 9 checks, Phase 10 checks, Phase 11 production-readiness checks, and the Next.js build.
+- `.github/workflows/ci.yml` runs on pushes and pull requests targeting `main`:
+  - **build**: lint, typecheck, Vitest, the Phase 9-11 checks and a production build.
+  - **e2e**: the Playwright browser tests.
+  - **supabase-migration-audit**: on `main` or a manual run only, checks that this repository's migrations are recorded. Read-only.
+- `.github/workflows/appointment-reminders.yml` calls the reminder endpoint on a schedule.
 
 ### GitHub Actions secrets
 
@@ -240,6 +245,12 @@ Security guidelines:
 - Review Supabase security advisor findings before production launch.
 - Do not change database extensions or security policies blindly when constraints or notification processing depend on them.
 
+### Request protection
+
+- Public APIs are rate limited per IP address: 20 booking attempts per 10 minutes and 120 availability lookups per minute. Limits live in `lib/security/rate-limit.ts`. Without a Redis store configured, each server instance counts separately, so the effective limit is higher.
+- `proxy.ts` sends a Content Security Policy with a new nonce for each request. A new third-party script, image host or API must be added in `lib/security/headers.ts`.
+- Sentry receives errors only. Request bodies, cookies, headers and query strings are never sent.
+
 ## Production Readiness and Release Checklist
 
 The application-level development and local testing phases have been completed. Hosting and deployment configuration remain environment-specific.
@@ -256,7 +267,7 @@ Before the first production release:
 - [ ] Keep the previous successful deployment available for rollback.
 - [ ] Review Supabase Auth leaked-password protection settings.
 - [ ] Review remaining Supabase security advisor findings.
-- [ ] Verify the final CI and Phase 11 workflow runs are successful.
+- [ ] Verify the final CI workflow run is successful.
 - [ ] Configure a custom domain only after the deployment is working.
 
 ## Rollback Guidance

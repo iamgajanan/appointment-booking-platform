@@ -1,54 +1,14 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { buildSlots, dayOfWeek, isCalendarDate, localDayBounds } from "@/lib/booking/availability";
+import { enforceRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
+import { createAdminClient } from "@/lib/supabase/admin";
 
-function createAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!url || !serviceRoleKey) {
-    throw new Error("Supabase server configuration is missing");
-  }
-
-  return createClient(url, serviceRoleKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-    },
-  });
-}
-
-function toMinutes(value: string) {
-  const [hours, minutes] = value.split(":").map(Number);
-  return hours * 60 + minutes;
-}
-
-function formatTime(totalMinutes: number) {
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  const suffix = hours >= 12 ? "PM" : "AM";
-  const displayHour = hours % 12 || 12;
-  return `${displayHour}:${String(minutes).padStart(2, "0")} ${suffix}`;
-}
-
-function getLocalDateAndMinutes(timezone: string) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date());
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return {
-    date: `${values.year}-${values.month}-${values.day}`,
-    minutes: Number(values.hour) * 60 + Number(values.minute),
-  };
-}
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export async function GET(request: Request) {
+  const limited = await enforceRateLimit(request, RATE_LIMITS.publicAvailability);
+  if (limited) return limited;
+
   const url = new URL(request.url);
   const slug = url.searchParams.get("slug");
   const date = url.searchParams.get("date");
@@ -57,19 +17,30 @@ export async function GET(request: Request) {
   if (!slug || !date) {
     return NextResponse.json({ error: "slug and date are required" }, { status: 400 });
   }
+  if (!isCalendarDate(date)) {
+    return NextResponse.json({ error: "date must be a valid YYYY-MM-DD date" }, { status: 400 });
+  }
+  if (serviceId && !UUID_PATTERN.test(serviceId)) {
+    return NextResponse.json({ error: "Selected service is not available" }, { status: 400 });
+  }
 
   const supabase = createAdminClient();
-  const { data: business } = await supabase
+  const { data: business, error: businessError } = await supabase
     .from("businesses")
     .select("id, name, timezone")
     .eq("slug", slug)
     .maybeSingle();
 
+  if (businessError) {
+    return NextResponse.json({ error: "Unable to load availability" }, { status: 503 });
+  }
   if (!business) {
     return NextResponse.json({ error: "Business not found" }, { status: 404 });
   }
 
-  const [{ data: settings }, { data: service }, { data: hours }, { data: appointments }] = await Promise.all([
+  const timezone = business.timezone || "UTC";
+  const day = localDayBounds(date, timezone);
+  const [settings, service, hours, appointments] = await Promise.all([
     supabase
       .from("business_booking_settings")
       .select("appointment_duration_minutes, slot_interval_minutes, buffer_minutes")
@@ -82,7 +53,7 @@ export async function GET(request: Request) {
           .eq("id", serviceId)
           .eq("business_id", business.id)
           .maybeSingle()
-      : Promise.resolve({ data: null }),
+      : Promise.resolve({ data: null, error: null }),
     supabase
       .from("business_hours")
       .select("day_of_week, start_time, end_time")
@@ -91,53 +62,25 @@ export async function GET(request: Request) {
       .from("appointments")
       .select("start_at, end_at, status")
       .eq("business_id", business.id)
-      .gte("start_at", `${date}T00:00:00`)
-      .lt("start_at", `${date}T23:59:59`)
+      .lt("start_at", day.to)
+      .gt("end_at", day.from)
       .neq("status", "cancelled"),
   ]);
 
-  const selectedDate = new Date(`${date}T12:00:00`);
-  const dayOfWeek = selectedDate.getDay();
-  const dayHours = (hours ?? []).filter((item) => Number(item.day_of_week) === dayOfWeek);
-  const duration = service?.duration_minutes ?? settings?.appointment_duration_minutes ?? 30;
-  const interval = settings?.slot_interval_minutes ?? 30;
-  const buffer = settings?.buffer_minutes ?? 0;
-  const current = getLocalDateAndMinutes(business.timezone || "UTC");
-  const isPastDate = date < current.date;
-  const isToday = date === current.date;
-  const booked = (appointments ?? []).map((item) => ({
-    start: new Date(item.start_at).getTime(),
-    end: new Date(item.end_at).getTime(),
-  }));
-  const slots: { value: string; label: string }[] = [];
-
-  if (isPastDate) {
-    return NextResponse.json({ business, date, slots });
+  // Guessing after a failed read could offer a time that is already taken.
+  if (settings.error || service.error || hours.error || appointments.error) {
+    return NextResponse.json({ error: "Unable to load availability" }, { status: 503 });
   }
 
-  for (const period of dayHours) {
-    const start = toMinutes(String(period.start_time).slice(0, 5));
-    const end = toMinutes(String(period.end_time).slice(0, 5));
-
-    for (let cursor = start; cursor + duration <= end; cursor += interval) {
-      if (isToday && cursor <= current.minutes) continue;
-
-      const startIso = new Date(
-        `${date}T${String(Math.floor(cursor / 60)).padStart(2, "0")}:${String(cursor % 60).padStart(2, "0")}:00`,
-      ).getTime();
-      const endIso = new Date(
-        `${date}T${String(Math.floor((cursor + duration + buffer) / 60)).padStart(2, "0")}:${String((cursor + duration + buffer) % 60).padStart(2, "0")}:00`,
-      ).getTime();
-      const overlaps = booked.some((item) => startIso < item.end && endIso > item.start);
-
-      if (!overlaps) {
-        slots.push({
-          value: `${date}T${String(Math.floor(cursor / 60)).padStart(2, "0")}:${String(cursor % 60).padStart(2, "0")}:00`,
-          label: formatTime(cursor),
-        });
-      }
-    }
-  }
+  const slots = buildSlots({
+    date,
+    timezone,
+    periods: (hours.data ?? []).filter((item) => Number(item.day_of_week) === dayOfWeek(date)),
+    booked: appointments.data ?? [],
+    durationMinutes: service.data?.duration_minutes ?? settings.data?.appointment_duration_minutes ?? 30,
+    intervalMinutes: settings.data?.slot_interval_minutes ?? 30,
+    bufferMinutes: settings.data?.buffer_minutes ?? 0,
+  });
 
   return NextResponse.json({ business, date, slots });
 }

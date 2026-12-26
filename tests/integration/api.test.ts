@@ -1,0 +1,266 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ANON_KEY, BUSINESS, INACTIVE_SERVICE, indiaDate, indiaTime, OTHER_BUSINESS, OTHER_OWNER, OTHER_SERVICE, OWNER, seed, SERVICE, SERVICE_ROLE_KEY,
+} from "../support/fixtures.mjs";
+import { startSupabaseServer } from "../support/supabase-server.mjs";
+
+// next/headers only works inside a Next.js request, so give the routes a cookie jar.
+const cookieJar = vi.hoisted(() => new Map<string, string>());
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => [...cookieJar].map(([name, value]) => ({ name, value })),
+    set: (name: string, value: string) => void cookieJar.set(name, value),
+  }),
+}));
+vi.mock("@/lib/notifications/email", () => ({ sendAppointmentEmail: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+
+import * as Sentry from "@sentry/nextjs";
+import { PATCH as updateAppointment } from "@/app/api/businesses/[id]/appointments/[appointmentId]/route";
+import { GET as listAppointments } from "@/app/api/businesses/[id]/appointments/route";
+import { POST as createBusiness } from "@/app/api/businesses/route";
+import { GET as sendReminders } from "@/app/api/cron/appointment-reminders/route";
+import { POST as createBooking } from "@/app/api/public/appointments/route";
+import { GET as getAvailability } from "@/app/api/public/availability/route";
+import { sendAppointmentEmail } from "@/lib/notifications/email";
+import { resetMemoryRateLimits } from "@/lib/security/rate-limit";
+import { createClient } from "@/lib/supabase/server";
+
+let supabase: Awaited<ReturnType<typeof startSupabaseServer>>;
+const sendEmail = vi.mocked(sendAppointmentEmail);
+const day = indiaDate(3);
+
+beforeAll(async () => { supabase = await startSupabaseServer(); });
+afterAll(() => supabase.close());
+beforeEach(async () => {
+  await seed(supabase.db);
+  supabase.failingTables.clear();
+  cookieJar.clear();
+  resetMemoryRateLimits();
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", supabase.url);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON_KEY);
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", SERVICE_ROLE_KEY);
+  vi.stubEnv("CRON_SECRET", "cron-secret");
+  vi.mocked(Sentry.captureException).mockReset();
+  sendEmail.mockReset().mockResolvedValue({ sent: true, skipped: false });
+});
+
+async function signIn(user: typeof OWNER) {
+  const client = await createClient();
+  const { error } = await client.auth.signInWithPassword({ email: user.email, password: user.password });
+  if (error) throw error;
+}
+
+const countAppointments = async () =>
+  (await supabase.db.query<{ count: number }>("select count(*)::int as count from appointments")).rows[0].count;
+
+async function insertAppointment(start = indiaTime(day, "10:00"), businessId = BUSINESS.id, serviceId = SERVICE.id) {
+  const end = new Date(Date.parse(start) + 30 * 60_000).toISOString();
+  const { rows } = await supabase.db.query<{ id: string }>(
+    "insert into appointments (business_id, service_id, customer_name, customer_email, start_at, end_at) values ($1, $2, 'Asha', 'asha@example.com', $3, $4) returning id",
+    [businessId, serviceId, start, end],
+  );
+  return rows[0].id;
+}
+
+describe("POST /api/public/appointments", () => {
+  const valid = {
+    slug: BUSINESS.slug,
+    serviceId: SERVICE.id,
+    customerName: " Asha Rao ",
+    customerPhone: "+91 98765 43210",
+    customerEmail: "Asha@Example.com",
+    startAt: indiaTime(day, "10:00"),
+    endAt: indiaTime(day, "10:30"),
+  };
+  const book = (changes: object = {}) =>
+    createBooking(new Request("http://localhost/", { method: "POST", body: JSON.stringify({ ...valid, ...changes }) }));
+
+  it("stores a cleaned-up booking and emails the customer", async () => {
+    const response = await book();
+    expect(response.status).toBe(201);
+    const { appointment } = await response.json();
+    const { rows } = await supabase.db.query("select customer_name, customer_email, status from appointments where id = $1", [appointment.id]);
+    expect(rows[0]).toEqual({ customer_name: "Asha Rao", customer_email: "asha@example.com", status: "confirmed" });
+    expect(sendEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerEmail: "asha@example.com", serviceName: SERVICE.name }));
+  });
+
+  it("respects the business's confirmation email setting", async () => {
+    await supabase.db.query("insert into business_notification_settings (business_id, email_booking_confirmation) values ($1, false)", [BUSINESS.id]);
+    expect((await book()).status).toBe(201);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("accepts only one of several simultaneous bookings for a slot", async () => {
+    const statuses = (await Promise.all([book(), book(), book()])).map((response) => response.status);
+    expect(statuses.sort()).toEqual([201, 409, 409]);
+    expect(await countAppointments()).toBe(1);
+  });
+
+  it.each([
+    ["a missing name", { customerName: " " }, 400],
+    ["an overlong name", { customerName: "a".repeat(121) }, 400],
+    ["a bad phone number", { customerPhone: "call me" }, 400],
+    ["a bad email", { customerEmail: "nope" }, 400],
+    ["an invalid date", { startAt: "soon" }, 400],
+    ["a past time", { startAt: "2020-01-01T10:00:00Z", endAt: "2020-01-01T10:30:00Z" }, 400],
+    ["an unknown business", { slug: "missing" }, 404],
+    ["an inactive service", { serviceId: INACTIVE_SERVICE.id }, 400],
+    ["another business's service", { serviceId: OTHER_SERVICE.id }, 400],
+    ["a time outside working hours", { startAt: indiaTime(day, "20:00"), endAt: indiaTime(day, "20:30") }, 409],
+  ])("rejects %s", async (_name, changes, status) => {
+    expect((await book(changes)).status).toBe(status);
+    expect(await countAppointments()).toBe(0);
+  });
+
+  it("rejects malformed JSON", async () => {
+    const response = await createBooking(new Request("http://localhost/", { method: "POST", body: "{" }));
+    expect(response.status).toBe(400);
+  });
+
+  it("reports server faults to Sentry as a 500", async () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    expect((await book()).status).toBe(500);
+    expect(Sentry.captureException).toHaveBeenCalledOnce();
+  });
+
+  it("limits repeated attempts from one address", async () => {
+    for (let i = 0; i < 20; i += 1) expect((await book({ customerName: "" })).status).toBe(400);
+    expect((await book()).status).toBe(429);
+    expect(await countAppointments()).toBe(0);
+  });
+});
+
+describe("GET /api/public/availability", () => {
+  const availability = (query: Record<string, string>) =>
+    getAvailability(new Request(`http://localhost/?${new URLSearchParams(query)}`));
+
+  it("offers a full day in the business's timezone, minus the booked slot", async () => {
+    const before = await (await availability({ slug: BUSINESS.slug, date: day, serviceId: SERVICE.id })).json();
+    expect(before.slots).toHaveLength(16);
+    expect(before.slots[0]).toEqual({ label: "9:00 AM", value: indiaTime(day, "09:00") });
+
+    await insertAppointment();
+    const after = await (await availability({ slug: BUSINESS.slug, date: day, serviceId: SERVICE.id })).json();
+    const missing = before.slots.filter((slot: { value: string }) => !after.slots.some((item: { value: string }) => item.value === slot.value));
+    expect(missing).toEqual([{ label: "10:00 AM", value: indiaTime(day, "10:00") }]);
+  });
+
+  it("offers nothing on past dates", async () => {
+    expect((await (await availability({ slug: BUSINESS.slug, date: indiaDate(-1) })).json()).slots).toEqual([]);
+  });
+
+  it.each([
+    ["no date", { slug: BUSINESS.slug }, 400],
+    ["an impossible date", { slug: BUSINESS.slug, date: "2027-02-30" }, 400],
+    ["a malformed service", { slug: BUSINESS.slug, date: day, serviceId: "x" }, 400],
+    ["an unknown business", { slug: "missing", date: day }, 404],
+  ])("rejects %s", async (_name, query, status) => {
+    expect((await availability(query as Record<string, string>)).status).toBe(status);
+  });
+
+  it("returns an error, not every slot, when bookings cannot be read", async () => {
+    supabase.failingTables.add("appointments");
+    expect((await availability({ slug: BUSINESS.slug, date: day })).status).toBe(503);
+  });
+});
+
+describe("owner APIs", () => {
+  const params = (id: string, appointmentId = "") => ({ params: Promise.resolve({ id, appointmentId }) });
+  const patch = (appointmentId: string, body: object, businessId = BUSINESS.id) =>
+    updateAppointment(new Request("http://localhost/", { method: "PATCH", body: JSON.stringify(body) }), params(businessId, appointmentId));
+
+  it("require a signed-in user", async () => {
+    expect((await listAppointments(new Request("http://localhost/"), params(BUSINESS.id))).status).toBe(401);
+    expect((await patch(crypto.randomUUID(), { status: "cancelled" })).status).toBe(401);
+    expect((await createBusiness(new Request("http://localhost/", { method: "POST", body: "{}" }))).status).toBe(401);
+  });
+
+  it("hide other businesses' appointments", async () => {
+    const id = await insertAppointment();
+    await signIn(OTHER_OWNER);
+    expect((await listAppointments(new Request("http://localhost/"), params(BUSINESS.id))).status).toBe(404);
+    expect((await patch(id, { status: "cancelled" })).status).toBe(404);
+    // Their own business id must not unlock someone else's appointment.
+    expect((await patch(id, { status: "cancelled" }, OTHER_BUSINESS.id)).status).toBe(404);
+  });
+
+  it("list and filter the owner's appointments", async () => {
+    await insertAppointment();
+    await signIn(OWNER);
+    const list = async (query: string) =>
+      (await (await listAppointments(new Request(`http://localhost/?${query}`), params(BUSINESS.id))).json()).appointments;
+    expect(await list("customer=ash")).toHaveLength(1);
+    expect(await list("customer=nobody")).toEqual([]);
+    expect(await list("status=cancelled")).toEqual([]);
+  });
+
+  it("cancel and reschedule, and email the customer", async () => {
+    const id = await insertAppointment();
+    await signIn(OWNER);
+    const moved = await patch(id, { start_at: indiaTime(day, "11:00"), end_at: indiaTime(day, "11:30") });
+    expect(moved.status).toBe(200);
+    expect((await patch(id, { status: "cancelled" })).status).toBe(200);
+    expect(sendEmail).toHaveBeenLastCalledWith(expect.objectContaining({ status: "cancelled" }));
+    // A cancelled appointment cannot be moved.
+    expect((await patch(id, { start_at: indiaTime(day, "12:00"), end_at: indiaTime(day, "12:30") })).status).toBe(409);
+  });
+
+  it("refuse to reschedule onto another booking or outside working hours", async () => {
+    const id = await insertAppointment();
+    await insertAppointment(indiaTime(day, "11:00"));
+    await signIn(OWNER);
+    expect((await patch(id, { start_at: indiaTime(day, "11:00"), end_at: indiaTime(day, "11:30") })).status).toBe(409);
+    expect((await patch(id, { start_at: indiaTime(day, "20:00"), end_at: indiaTime(day, "20:30") })).status).toBe(400);
+  });
+
+  it("create a business with its booking settings", async () => {
+    await signIn(OWNER);
+    const response = await createBusiness(new Request("http://localhost/", { method: "POST", body: JSON.stringify({ name: "New Clinic" }) }));
+    expect(response.status).toBe(201);
+    const { business } = await response.json();
+    expect(business.slug).toMatch(/^new-clinic-[0-9a-f]{5}$/);
+    const { rows } = await supabase.db.query("select 1 from business_booking_settings where business_id = $1", [business.id]);
+    expect(rows).toHaveLength(1);
+  });
+});
+
+describe("GET /api/cron/appointment-reminders", () => {
+  const run = (secret = "cron-secret") =>
+    sendReminders(new Request("http://localhost/", { headers: { authorization: `Bearer ${secret}` } }));
+
+  /** Books an appointment whose 24-hour reminder became due half an hour ago. */
+  async function insertDueAppointment() {
+    await supabase.db.query("update business_hours set start_time = '00:00', end_time = '23:59:59'");
+    // The database rejects appointments that cross midnight, so near midnight UTC use a business where it is morning.
+    const nearMidnight = [23, 0].includes(new Date().getUTCHours());
+    await supabase.db.query("update businesses set timezone = $1", [nearMidnight ? "Asia/Tokyo" : "UTC"]);
+    return insertAppointment(new Date(Date.now() + 23.5 * 3_600_000).toISOString());
+  }
+
+  it("rejects a wrong or unset secret", async () => {
+    expect((await run("wrong")).status).toBe(401);
+    vi.stubEnv("CRON_SECRET", "");
+    expect((await run("")).status).toBe(401);
+  });
+
+  it("sends each due reminder once", async () => {
+    await insertDueAppointment();
+    expect(await (await run()).json()).toMatchObject({ sent: 1 });
+    expect(await (await run()).json()).toMatchObject({ sent: 0, skipped: 1 });
+    expect(sendEmail).toHaveBeenCalledOnce();
+  });
+
+  it("retries a reminder that failed to send", async () => {
+    await insertDueAppointment();
+    sendEmail.mockResolvedValueOnce({ sent: false, skipped: false });
+    expect(await (await run()).json()).toMatchObject({ sent: 0 });
+    expect(await (await run()).json()).toMatchObject({ sent: 1 });
+  });
+
+  it("respects the business's reminder setting", async () => {
+    await insertDueAppointment();
+    await supabase.db.query("insert into business_notification_settings (business_id, email_reminders) values ($1, false)", [BUSINESS.id]);
+    expect(await (await run()).json()).toMatchObject({ sent: 0, disabled: 1 });
+  });
+});
