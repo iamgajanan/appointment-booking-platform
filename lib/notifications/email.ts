@@ -1,3 +1,5 @@
+import { reportFailure } from "@/lib/monitoring/report-failure";
+
 type AppointmentEmailInput = {
   customerName: string;
   customerEmail?: string | null;
@@ -66,12 +68,14 @@ export async function sendAppointmentEmail(input: AppointmentEmailInput) {
 
     if (!response.ok) {
       console.error("Appointment email failed", response.status);
+      await reportFailure("Send appointment email", { code: response.status });
       return { sent: false, skipped: false };
     }
 
     return { sent: true, skipped: false };
   } catch (error) {
     console.error("Appointment email request failed", error instanceof Error ? error.message : "Unknown error");
+    await reportFailure("Send appointment email", { error });
     return { sent: false, skipped: false };
   }
 }

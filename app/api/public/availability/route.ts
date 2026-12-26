@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { buildSlots, dayOfWeek, isCalendarDate, localDayBounds } from "@/lib/booking/availability";
+import { reportFailure } from "@/lib/monitoring/report-failure";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -32,6 +33,7 @@ export async function GET(request: Request) {
     .maybeSingle();
 
   if (businessError) {
+    await reportFailure("Load business for availability", { code: businessError.code });
     return NextResponse.json({ error: "Unable to load availability" }, { status: 503 });
   }
   if (!business) {
@@ -68,7 +70,9 @@ export async function GET(request: Request) {
   ]);
 
   // Guessing after a failed read could offer a time that is already taken.
-  if (settings.error || service.error || hours.error || appointments.error) {
+  const loadError = settings.error ?? service.error ?? hours.error ?? appointments.error;
+  if (loadError) {
+    await reportFailure("Load availability", { code: loadError.code });
     return NextResponse.json({ error: "Unable to load availability" }, { status: 503 });
   }
 

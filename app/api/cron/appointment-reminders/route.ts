@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { reportFailure } from "@/lib/monitoring/report-failure";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +30,10 @@ export async function GET(request: Request) {
     .gte("start_at", now.toISOString())
     .lte("start_at", until.toISOString());
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    await reportFailure("Load appointments for reminders", { code: error.code });
+    return NextResponse.json({ error: "Unable to load appointments" }, { status: 500 });
+  }
 
   let sent = 0;
   let skipped = 0;

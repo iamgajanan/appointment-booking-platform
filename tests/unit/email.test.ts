@@ -1,5 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { reportFailure } from "@/lib/monitoring/report-failure";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
+
+vi.mock("@/lib/monitoring/report-failure", () => ({ reportFailure: vi.fn() }));
 
 const input = {
   customerName: "<script>alert(1)</script>",
@@ -48,6 +51,8 @@ it("skips when there is no recipient or no configuration", async () => {
 it("reports provider and network failures without throwing", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
   expect(await sendAppointmentEmail(input)).toEqual({ sent: false, skipped: false });
+  expect(reportFailure).toHaveBeenLastCalledWith("Send appointment email", { code: 500 });
   vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
   expect(await sendAppointmentEmail(input)).toEqual({ sent: false, skipped: false });
+  expect(reportFailure).toHaveBeenLastCalledWith("Send appointment email", { error: expect.any(Error) });
 });

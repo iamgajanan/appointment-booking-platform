@@ -13,7 +13,7 @@ vi.mock("next/headers", () => ({
   }),
 }));
 vi.mock("@/lib/notifications/email", () => ({ sendAppointmentEmail: vi.fn() }));
-vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), flush: vi.fn(async () => true) }));
 
 import * as Sentry from "@sentry/nextjs";
 import { PATCH as updateAppointment } from "@/app/api/businesses/[id]/appointments/[appointmentId]/route";
@@ -124,6 +124,19 @@ describe("POST /api/public/appointments", () => {
     expect(Sentry.captureException).toHaveBeenCalledOnce();
   });
 
+  it("reports a database outage instead of saying the business does not exist", async () => {
+    supabase.failingTables.add("businesses");
+    expect((await book()).status).toBe(503);
+    expect(Sentry.captureException).toHaveBeenCalledOnce();
+  });
+
+  it("does not report ordinary customer mistakes", async () => {
+    await book({ customerEmail: "nope" });
+    await book({ slug: "missing" });
+    await book({ startAt: indiaTime(day, "20:00"), endAt: indiaTime(day, "20:30") });
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
   it("limits repeated attempts from one address", async () => {
     for (let i = 0; i < 20; i += 1) expect((await book({ customerName: "" })).status).toBe(400);
     expect((await book()).status).toBe(429);
@@ -162,6 +175,8 @@ describe("GET /api/public/availability", () => {
   it("returns an error, not every slot, when bookings cannot be read", async () => {
     supabase.failingTables.add("appointments");
     expect((await availability({ slug: BUSINESS.slug, date: day })).status).toBe(503);
+    expect(Sentry.captureException).toHaveBeenCalledOnce();
+    expect(Sentry.flush).toHaveBeenCalled();
   });
 });
 
