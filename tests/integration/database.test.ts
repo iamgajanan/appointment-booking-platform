@@ -129,6 +129,13 @@ describe("row-level security", () => {
     expect((await queryAs(db, other, "select * from appointments")).rows).toEqual([]);
   });
 
+  it("keeps the reminder functions away from visitors and owners", async () => {
+    for (const identity of [anon, owner]) {
+      await expect(queryAs(db, identity, "select public.is_valid_reminder_secret('x')")).rejects.toThrow(/permission denied/);
+      await expect(queryAs(db, identity, "select public.call_due_appointment_reminders()")).rejects.toThrow(/permission denied/);
+    }
+  });
+
   it("stops owners changing another business", async () => {
     const update = await queryAs(db, other, "update businesses set name = 'Taken' where id = $1 returning id", [BUSINESS.id]);
     expect(update.rows).toEqual([]);

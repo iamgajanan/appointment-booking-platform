@@ -404,6 +404,36 @@ describe("GET /api/cron/appointment-reminders", () => {
     expect((await run("")).status).toBe(401);
   });
 
+  it("accepts the database's own secret, and nothing close to it", async () => {
+    const { rows } = await supabase.db.query<{ decrypted_secret: string }>("select decrypted_secret from vault.decrypted_secrets");
+    const secret = rows[0].decrypted_secret;
+    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    expect((await run(secret)).status).toBe(200);
+    expect((await run("0".repeat(64))).status).toBe(401);
+    expect((await run(secret.slice(0, 63))).status).toBe(401);
+  });
+
+  it("agrees with the database about when a reminder is due", async () => {
+    const databaseCalls = async () => {
+      await supabase.db.exec("delete from net.requests; select public.call_due_appointment_reminders()");
+      return (await supabase.db.query<{ url: string; headers: { Authorization: string } }>("select * from net.requests")).rows;
+    };
+    // Too early, already started, booked too late, and cancelled: neither side acts.
+    await insertUpcoming({ startsInHours: 25, bookedHoursAgo: 48 });
+    await insertUpcoming({ startsInHours: -1, bookedHoursAgo: 48 });
+    await insertUpcoming({ startsInHours: 5, bookedHoursAgo: 1 });
+    const cancelled = await insertUpcoming({ startsInHours: 10, bookedHoursAgo: 48 });
+    await supabase.db.query("update appointments set status = 'cancelled' where id = $1", [cancelled]);
+    expect(await databaseCalls()).toEqual([]);
+    expect(await (await run()).json()).toMatchObject({ sent: 0 });
+
+    await insertDueAppointment();
+    const [call] = await databaseCalls();
+    expect(call.url).toMatch(/^https:\/\/.+\/api\/cron\/appointment-reminders$/);
+    expect(await (await run(call.headers.Authorization.replace("Bearer ", ""))).json()).toMatchObject({ sent: 1 });
+    expect(await databaseCalls()).toEqual([]);
+  });
+
   it("sends each due reminder once", async () => {
     await insertDueAppointment();
     expect(await (await run()).json()).toMatchObject({ sent: 1 });

@@ -25,6 +25,21 @@ const PLATFORM_SQL = `
   create function public.touch_test_suite_updated_at() returns trigger language plpgsql
     as $$ begin return new; end $$;
   create function public.create_workspace_project(text, text) returns void language sql as $$ $$;
+
+  -- Stand-ins for the pg_cron, pg_net and Vault extensions. They record calls instead of acting on them.
+  create schema extensions;
+  create schema cron;
+  create table cron.job (jobname text primary key, schedule text not null, command text not null);
+  create function cron.schedule(text, text, text) returns void language sql
+    as $$ insert into cron.job values ($1, $2, $3) on conflict (jobname) do update set schedule = $2, command = $3 $$;
+  create schema net;
+  create table net.requests (url text not null, headers jsonb not null);
+  create function net.http_get(url text, params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds int default 2000)
+    returns void language sql as $$ insert into net.requests values ($1, $3) $$;
+  create schema vault;
+  create table vault.decrypted_secrets (name text unique, decrypted_secret text not null);
+  create function vault.create_secret(text, text, text) returns void language sql
+    as $$ insert into vault.decrypted_secrets values ($2, $1) $$;
 `;
 
 const GRANTS_SQL = `

@@ -38,7 +38,18 @@ Return structured JSON errors without exposing tokens, passwords, provider respo
 
 ## Cron
 
-The appointment-reminder endpoint is called hourly by `.github/workflows/appointment-reminders.yml`. Vercel Hobby only allows one native cron invocation per day, so do not add this hourly schedule to `vercel.json`. Set `CRON_SECRET` in Vercel Production and as a GitHub Actions repository secret, and set the production URL as the `APP_URL` Actions variable. The endpoint rejects missing or invalid authorization and uses notification-log claims to prevent duplicate sends. GitHub often runs this hourly workflow 4 to 10 hours apart. The endpoint therefore sends any reminder that is overdue but not yet sent, as long as the appointment is still ahead. Reminder times shorter than those gaps can still be missed; they need a scheduler that runs on time.
+A database job (`appointment-reminders` in pg_cron) runs every five minutes. When a reminder is due, it calls the endpoint through pg_net with a secret that the database generated and keeps in Supabase Vault. There is nothing to configure. The production address is in the `call_due_appointment_reminders` function: **if the domain changes, add a migration that updates it.**
+
+`.github/workflows/appointment-reminders.yml` stays as a backup. GitHub runs it 3 to 10 hours apart. It needs `CRON_SECRET` in Vercel and GitHub, and the `APP_URL` Actions variable.
+
+Running both is safe: a claim in `notification_logs` stops a reminder being sent twice. The endpoint rejects missing or invalid authorization.
+
+To check the job, run this in the Supabase SQL editor:
+
+```sql
+select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;
+select status_code, error_msg, created from net._http_response order by created desc limit 5;
+```
 
 ## Migration
 

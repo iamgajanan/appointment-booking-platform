@@ -42,7 +42,7 @@ check("9B prevents past rescheduling", /Appointments must be scheduled in the fu
 check("9C authenticates business appointment listing", /supabase\.auth\.getUser/.test(businessAppointments) && /eq\("owner_id", user\.id\)/.test(businessAppointments), "Business appointment listing must require an authenticated owner.");
 check("9C scopes appointment lifecycle by business", /eq\("business_id", id\)/.test(appointmentLifecycle), "Appointment updates must be scoped to the requested business.");
 check("9C scopes public services to business", /eq\("business_id", business\.id\)/.test(publicBooking), "Public booking must not accept a service belonging to another business.");
-check("9C protects cron with a secret", /authorization !== `Bearer \${expected}`/.test(reminderCron), "Cron endpoint must require the configured bearer secret.");
+check("9C protects cron with a secret", /authorization === `Bearer \${expected}`/.test(reminderCron) && /!\(await isAuthorized\(/.test(reminderCron), "Cron endpoint must require the configured bearer secret.");
 
 // Phase 9D: Conflict, duration, working-hours, and booking-window enforcement.
 check("9D checks public booking conflicts", /\.lt\("start_at", end\.toISOString\(\)\)/.test(publicBooking) && /\.gt\("end_at", start\.toISOString\(\)\)/.test(publicBooking), "Public booking must check overlapping appointments.");
