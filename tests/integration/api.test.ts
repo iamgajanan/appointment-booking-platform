@@ -12,7 +12,7 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string) => void cookieJar.set(name, value),
   }),
 }));
-vi.mock("@/lib/notifications/email", () => ({ sendAppointmentEmail: vi.fn() }));
+vi.mock("@/lib/notifications/email", () => ({ sendAppointmentEmail: vi.fn(), sendOwnerChangeEmail: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), flush: vi.fn(async () => true) }));
 
 import * as Sentry from "@sentry/nextjs";
@@ -25,12 +25,15 @@ import { POST as createBusiness } from "@/app/api/businesses/route";
 import { GET as sendReminders } from "@/app/api/cron/appointment-reminders/route";
 import { POST as createBooking } from "@/app/api/public/appointments/route";
 import { GET as getAvailability } from "@/app/api/public/availability/route";
-import { sendAppointmentEmail } from "@/lib/notifications/email";
+import { POST as changeBooking } from "@/app/api/public/manage/[token]/route";
+import { createManageToken, readManageToken } from "@/lib/booking/manage-link";
+import { sendAppointmentEmail, sendOwnerChangeEmail } from "@/lib/notifications/email";
 import { resetMemoryRateLimits } from "@/lib/security/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 
 let supabase: Awaited<ReturnType<typeof startSupabaseServer>>;
 const sendEmail = vi.mocked(sendAppointmentEmail);
+const sendOwnerEmail = vi.mocked(sendOwnerChangeEmail);
 const day = indiaDate(3);
 
 beforeAll(async () => { supabase = await startSupabaseServer(); });
@@ -45,6 +48,7 @@ beforeEach(async () => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", SERVICE_ROLE_KEY);
   vi.stubEnv("CRON_SECRET", "cron-secret");
   vi.mocked(Sentry.captureException).mockReset();
+  sendOwnerEmail.mockReset().mockResolvedValue({ sent: true, skipped: false });
   sendEmail.mockReset().mockResolvedValue({ sent: true, skipped: false });
 });
 
@@ -82,7 +86,8 @@ describe("POST /api/public/appointments", () => {
   it("stores a cleaned-up booking and emails the customer", async () => {
     const response = await book();
     expect(response.status).toBe(201);
-    const { appointment } = await response.json();
+    const { appointment, managePath } = await response.json();
+    expect(readManageToken(managePath.replace("/manage/", ""))).toBe(appointment.id);
     const { rows } = await supabase.db.query("select customer_name, customer_email, status from appointments where id = $1", [appointment.id]);
     expect(rows[0]).toEqual({ customer_name: "Asha Rao", customer_email: "asha@example.com", status: "confirmed" });
     expect(sendEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerEmail: "asha@example.com", serviceName: SERVICE.name }));
@@ -185,6 +190,80 @@ describe("GET /api/public/availability", () => {
   });
 });
 
+describe("POST /api/public/manage/[token]", () => {
+  const change = (token: string, body: object) =>
+    changeBooking(new Request("http://localhost/", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ token }) });
+  const read = async (id: string) =>
+    (await supabase.db.query<{ status: string; start_at: Date }>("select status, start_at from appointments where id = $1", [id])).rows[0];
+
+  it("cancels, frees the time, and tells the customer and the owner", async () => {
+    const id = await insertAppointment();
+    expect((await change(createManageToken(id), { action: "cancel" })).status).toBe(200);
+    expect((await read(id)).status).toBe("cancelled");
+    await expect(insertAppointment()).resolves.toBeDefined();
+    expect(sendEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: "cancelled", customerEmail: "asha@example.com" }));
+    expect(sendOwnerEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ change: "cancelled", ownerEmail: OWNER.email }));
+    expect((await change(createManageToken(id), { action: "cancel" })).status).toBe(409);
+  });
+
+  it("moves to a free time and keeps the service's length", async () => {
+    const id = await insertAppointment();
+    const response = await change(createManageToken(id), { action: "reschedule", startAt: indiaTime(day, "15:00") });
+    expect(response.status).toBe(200);
+    const { appointment } = await response.json();
+    expect(Date.parse(appointment.end_at) - Date.parse(appointment.start_at)).toBe(30 * 60_000);
+    expect((await read(id)).start_at.toISOString()).toBe(indiaTime(day, "15:00"));
+    expect(sendOwnerEmail).toHaveBeenCalledWith(expect.objectContaining({ change: "rescheduled", ownerEmail: OWNER.email }));
+  });
+
+  it("refuses times that are taken, outside hours, on a holiday or in the past", async () => {
+    const id = await insertAppointment();
+    await insertAppointment(indiaTime(day, "11:00"));
+    await supabase.db.query("insert into business_closures (business_id, starts_on, ends_on) values ($1, $2, $2)", [BUSINESS.id, indiaDate(5)]);
+    for (const startAt of [indiaTime(day, "11:00"), indiaTime(day, "20:00"), indiaTime(indiaDate(5), "10:00"), indiaTime(indiaDate(-1), "10:00")]) {
+      expect((await change(createManageToken(id), { action: "reschedule", startAt })).status, startAt).toBe(409);
+    }
+    expect((await read(id)).start_at.toISOString()).toBe(indiaTime(day, "10:00"));
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("enforces the business's notice period", async () => {
+    const id = await insertAppointment();
+    await supabase.db.query("update business_booking_settings set cancellation_notice_hours = 168");
+    const response = await change(createManageToken(id), { action: "cancel" });
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toContain("too close");
+    expect((await read(id)).status).toBe("confirmed");
+  });
+
+  it("rejects a token for a different appointment and unknown actions", async () => {
+    const id = await insertAppointment();
+    const [, signature] = createManageToken(crypto.randomUUID()).split(".");
+    expect((await change(`${id}.${signature}`, { action: "cancel" })).status).toBe(404);
+    expect((await change(createManageToken(crypto.randomUUID()), { action: "cancel" })).status).toBe(404);
+    expect((await change(createManageToken(id), { action: "delete" })).status).toBe(400);
+    expect((await change(createManageToken(id), { action: "reschedule", startAt: "soon" })).status).toBe(400);
+    expect((await read(id)).status).toBe("confirmed");
+  });
+
+  it("lets only one of two simultaneous changes through", async () => {
+    const token = createManageToken(await insertAppointment());
+    const statuses = (await Promise.all([
+      change(token, { action: "reschedule", startAt: indiaTime(day, "15:00") }),
+      change(token, { action: "cancel" }),
+    ])).map((response) => response.status);
+    expect(statuses.sort()).toEqual([200, 409]);
+    expect(sendOwnerEmail).toHaveBeenCalledOnce();
+  });
+
+  it("reports a database outage", async () => {
+    const id = await insertAppointment();
+    supabase.failingTables.add("businesses");
+    expect((await change(createManageToken(id), { action: "cancel" })).status).toBe(500);
+    expect(Sentry.captureException).toHaveBeenCalledOnce();
+  });
+});
+
 describe("owner APIs", () => {
   const params = (id: string, appointmentId = "") => ({ params: Promise.resolve({ id, appointmentId }) });
   const patch = (appointmentId: string, body: object, businessId = BUSINESS.id) =>
@@ -220,6 +299,7 @@ describe("owner APIs", () => {
     await signIn(OWNER);
     const moved = await patch(id, { start_at: indiaTime(day, "11:00"), end_at: indiaTime(day, "11:30") });
     expect(moved.status).toBe(200);
+    expect(sendEmail).toHaveBeenLastCalledWith(expect.objectContaining({ status: "rescheduled", timezone: "Asia/Kolkata" }));
     expect((await patch(id, { status: "cancelled" })).status).toBe(200);
     expect(sendEmail).toHaveBeenLastCalledWith(expect.objectContaining({ status: "cancelled" }));
     // A cancelled appointment cannot be moved.
@@ -353,6 +433,24 @@ describe("GET /api/cron/appointment-reminders", () => {
     await supabase.db.query("insert into business_notification_settings (business_id, reminder_hours) values ($1, 48)", [BUSINESS.id]);
     expect(await (await run()).json()).toMatchObject({ sent: 0, skipped: 1 });
     expect(sendEmail).toHaveBeenCalledOnce();
+  });
+
+  it("sends a new reminder after an appointment is moved", async () => {
+    const id = await insertDueAppointment();
+    expect(await (await run()).json()).toMatchObject({ sent: 1 });
+
+    const move = (startAt: string) =>
+      changeBooking(new Request("http://localhost/", { method: "POST", body: JSON.stringify({ action: "reschedule", startAt }) }), { params: Promise.resolve({ token: createManageToken(id) }) });
+    const reminders = async () => (await supabase.db.query("select 1 from notification_logs where appointment_id = $1", [id])).rows.length;
+
+    // Far enough ahead for its own reminder: the old one no longer counts.
+    expect((await move(indiaTime(day, "10:00"))).status).toBe(200);
+    expect(await reminders()).toBe(0);
+
+    // Already inside the reminder window: the change email is enough.
+    await supabase.db.query("insert into business_notification_settings (business_id, reminder_hours) values ($1, 72)", [BUSINESS.id]);
+    expect((await move(indiaTime(indiaDate(2), "10:00"))).status).toBe(200);
+    expect(await reminders()).toBe(1);
   });
 
   it("retries a reminder that failed to send", async () => {

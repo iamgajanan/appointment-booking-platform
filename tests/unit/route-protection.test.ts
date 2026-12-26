@@ -8,10 +8,12 @@ const PUBLIC_ROUTES = [
   "/api/cron/appointment-reminders",
   "/api/public/appointments",
   "/api/public/availability",
+  "/api/public/manage/[token]",
   "/auth/confirm",
   "/book/[slug]",
   "/forgot-password",
   "/login",
+  "/manage/[token]",
   "/reset-password",
   "/signup",
 ];

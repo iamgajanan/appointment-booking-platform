@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getManagePath, getManageUrl } from "@/lib/booking/manage-link";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -70,7 +71,7 @@ export async function POST(request: Request) {
     const supabase = createAdminClient();
     const { data: business, error: businessError } = await supabase
       .from("businesses")
-      .select("id, name")
+      .select("id, name, timezone")
       .eq("slug", normalizedSlug)
       .maybeSingle();
 
@@ -161,10 +162,12 @@ export async function POST(request: Request) {
         startAt: start.toISOString(),
         endAt: end.toISOString(),
         status: "confirmed",
+        timezone: business.timezone,
+        manageUrl: getManageUrl(appointment.id, request),
       });
     }
 
-    return NextResponse.json({ appointment }, { status: 201 });
+    return NextResponse.json({ appointment, managePath: getManagePath(appointment.id) }, { status: 201 });
   } catch (error) {
     // Anything that reaches here is our fault, not the customer's.
     await reportFailure("Create booking", { error });

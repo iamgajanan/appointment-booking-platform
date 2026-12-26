@@ -10,6 +10,7 @@ type Result = { allowed: boolean; limit: number; remaining: number; retryAfterSe
  */
 export const RATE_LIMITS = {
   publicBooking: { name: "public-booking", limit: 20, windowSeconds: 600 },
+  manageBooking: { name: "manage-booking", limit: 30, windowSeconds: 600 },
   publicAvailability: { name: "public-availability", limit: 120, windowSeconds: 60 },
 } satisfies Record<string, Policy>;
 

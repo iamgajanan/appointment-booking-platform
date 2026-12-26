@@ -154,6 +154,10 @@ export async function startSupabaseServer({ port = 0 } = {}) {
         const user = userFromToken(token);
         return user ? send(200, toAuthUser(user)) : send(401, { code: "bad_jwt", msg: "Invalid token" });
       }
+      if (url.pathname.startsWith("/auth/v1/admin/users/") && token === SERVICE_ROLE_KEY) {
+        const user = USERS.find((item) => url.pathname.endsWith(item.id));
+        return user ? send(200, toAuthUser(user)) : send(404, { code: "user_not_found", msg: "User not found" });
+      }
       if (url.pathname === "/auth/v1/logout") return send(204);
 
       const table = /^\/rest\/v1\/([a-z_]+)$/.exec(url.pathname)?.[1];

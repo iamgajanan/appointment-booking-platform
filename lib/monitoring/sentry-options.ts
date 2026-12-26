@@ -1,7 +1,8 @@
 import type { ErrorEvent, Breadcrumb } from "@sentry/nextjs";
 
-function stripQuery(url: string) {
-  return url.split(/[?#]/)[0];
+/** Removes query strings, and the token in /manage links, which would let its reader change an appointment. */
+function cleanUrl(url: string) {
+  return url.split(/[?#]/)[0].replace(/\/manage\/[^/]+/, "/manage/[token]");
 }
 
 /**
@@ -11,8 +12,9 @@ function stripQuery(url: string) {
 export function scrubEvent<T extends ErrorEvent>(event: T): T {
   if (event.request) {
     const { method, url } = event.request;
-    event.request = { method, url: url ? stripQuery(url) : undefined };
+    event.request = { method, url: url ? cleanUrl(url) : undefined };
   }
+  if (event.transaction) event.transaction = cleanUrl(event.transaction);
   if (event.user) event.user = event.user.id ? { id: event.user.id } : undefined;
   return event;
 }
@@ -23,7 +25,7 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
   if (breadcrumb.data) {
     for (const key of ["url", "from", "to"]) {
       const value = breadcrumb.data[key];
-      if (typeof value === "string") breadcrumb.data[key] = stripQuery(value);
+      if (typeof value === "string") breadcrumb.data[key] = cleanUrl(value);
     }
     delete breadcrumb.data["http.query"];
     delete breadcrumb.data["url.query"];

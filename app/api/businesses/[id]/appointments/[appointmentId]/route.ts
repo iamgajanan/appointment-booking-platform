@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { getManageUrl } from "@/lib/booking/manage-link";
+import { resetReminder } from "@/lib/booking/managed-appointment";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
 
@@ -28,7 +31,7 @@ export async function PATCH(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { data: business } = await supabase.from("businesses").select("id, name").eq("id", id).eq("owner_id", user.id).maybeSingle();
+  const { data: business } = await supabase.from("businesses").select("id, name, timezone").eq("id", id).eq("owner_id", user.id).maybeSingle();
   if (!business) return NextResponse.json({ error: "Business not found" }, { status: 404 });
 
   const { data: existingAppointment } = await supabase.from("appointments").select("id, status, start_at, end_at").eq("id", appointmentId).eq("business_id", id).maybeSingle();
@@ -66,6 +69,8 @@ export async function PATCH(
   const { data: appointment, error } = await supabase.from("appointments").update(updates).eq("id", appointmentId).eq("business_id", id).select("id, customer_name, customer_email, start_at, end_at, service_id, status").single();
   if (error) return NextResponse.json({ error: getDatabaseErrorMessage(error.message) }, { status: 400 });
 
+  if (isRescheduling) await resetReminder(createAdminClient(), { id: appointment.id, business_id: id, start_at: appointment.start_at });
+
   let serviceName: string | null = null;
   if (appointment.service_id) {
     const { data: service } = await supabase.from("services").select("name").eq("id", appointment.service_id).maybeSingle();
@@ -75,7 +80,7 @@ export async function PATCH(
   if (status !== undefined || isRescheduling) {
     const { data: notificationSettings } = await supabase.from("business_notification_settings").select("email_status_updates").eq("business_id", id).maybeSingle();
     if (notificationSettings?.email_status_updates ?? true) {
-      await sendAppointmentEmail({ customerName: appointment.customer_name, customerEmail: appointment.customer_email, businessName: business.name, serviceName, startAt: appointment.start_at, endAt: appointment.end_at, status: appointment.status });
+      await sendAppointmentEmail({ customerName: appointment.customer_name, customerEmail: appointment.customer_email, businessName: business.name, serviceName, startAt: appointment.start_at, endAt: appointment.end_at, status: isRescheduling && status === undefined ? "rescheduled" : appointment.status, timezone: business.timezone, manageUrl: getManageUrl(appointmentId, request) });
     }
   }
 

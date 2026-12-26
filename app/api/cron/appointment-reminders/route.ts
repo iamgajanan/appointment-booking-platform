@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { getManageUrl } from "@/lib/booking/manage-link";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
 
@@ -89,7 +90,7 @@ export async function GET(request: Request) {
     }
 
     const [{ data: business }, { data: service }] = await Promise.all([
-      supabase.from("businesses").select("name").eq("id", appointment.business_id).maybeSingle(),
+      supabase.from("businesses").select("name, timezone").eq("id", appointment.business_id).maybeSingle(),
       supabase.from("services").select("name").eq("id", appointment.service_id).maybeSingle(),
     ]);
 
@@ -107,6 +108,8 @@ export async function GET(request: Request) {
       startAt: appointment.start_at,
       endAt: appointment.end_at,
       status: "reminder",
+      timezone: business.timezone,
+      manageUrl: getManageUrl(appointment.id, request),
     });
 
     if (result.sent) {
