@@ -29,6 +29,16 @@ it("sends an escaped email with the time in India", async () => {
   expect(body.html).toMatch(/9:00\sam/i);
 });
 
+it.each([
+  ["confirmed", "Your appointment with <strong>Asha &amp; Sons</strong> is <strong>confirmed</strong>."],
+  ["reminder", "This is a reminder of your upcoming appointment with <strong>Asha &amp; Sons</strong>."],
+])("words a %s email correctly", async (status, sentence) => {
+  const fetchMock = vi.fn<typeof fetch>(async () => new Response("{}"));
+  vi.stubGlobal("fetch", fetchMock);
+  await sendAppointmentEmail({ ...input, status });
+  expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).html).toContain(sentence);
+});
+
 it("skips when there is no recipient or no configuration", async () => {
   expect(await sendAppointmentEmail({ ...input, customerEmail: null })).toEqual({ sent: false, skipped: true });
   vi.stubEnv("RESEND_API_KEY", "");
