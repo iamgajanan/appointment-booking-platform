@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { reportFailure } from "@/lib/monitoring/report-failure";
-import { sendAppointmentEmail } from "@/lib/notifications/email";
+import { sendAppointmentEmail, sendOwnerChangeEmail } from "@/lib/notifications/email";
 
 vi.mock("@/lib/monitoring/report-failure", () => ({ reportFailure: vi.fn() }));
 
@@ -40,6 +40,33 @@ it.each([
   vi.stubGlobal("fetch", fetchMock);
   await sendAppointmentEmail({ ...input, status });
   expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).html).toContain(sentence);
+});
+
+async function getSentHtml(send: () => Promise<unknown>) {
+  const fetchMock = vi.fn<typeof fetch>(async () => new Response("{}"));
+  vi.stubGlobal("fetch", fetchMock);
+  await send();
+  return JSON.parse(fetchMock.mock.calls[0][1]?.body as string).html as string;
+}
+
+it("shows the time in the business's timezone", async () => {
+  expect(await getSentHtml(() => sendAppointmentEmail({ ...input, timezone: "Asia/Dubai" }))).toMatch(/7:30\sam/i);
+});
+
+it("offers the change link only while the appointment is ahead", async () => {
+  const manageUrl = "https://app.example.com/manage/token";
+  expect(await getSentHtml(() => sendAppointmentEmail({ ...input, manageUrl, status: "reminder" }))).toContain(manageUrl);
+  expect(await getSentHtml(() => sendAppointmentEmail({ ...input, manageUrl, status: "cancelled" }))).not.toContain(manageUrl);
+});
+
+it("tells the owner both times when a customer reschedules, with the name escaped", async () => {
+  const html = await getSentHtml(() => sendOwnerChangeEmail({
+    ownerEmail: "owner@example.com", businessName: "Asha", customerName: "<b>Eve</b>", change: "rescheduled",
+    startAt: "2027-03-11T03:30:00Z", previousStartAt: "2027-03-10T03:30:00Z",
+  }));
+  expect(html).not.toContain("<b>Eve</b>");
+  expect(html).toContain("11 March 2027");
+  expect(html).toContain("10 March 2027");
 });
 
 it("skips when there is no recipient or no configuration", async () => {

@@ -19,6 +19,12 @@ it("removes customer details from events", () => {
   expect(event.user).toEqual({ id: "user-1" });
 });
 
+it("removes the token from manage links", () => {
+  const event = scrubEvent({ type: undefined, transaction: "/manage/id.signature", request: { url: "https://app.example.com/api/public/manage/id.signature" } } as ErrorEvent);
+  expect(event.transaction).toBe("/manage/[token]");
+  expect(event.request?.url).toBe("https://app.example.com/api/public/manage/[token]");
+});
+
 it("removes customer details from breadcrumbs", () => {
   expect(scrubBreadcrumb({ category: "console", message: "asha@example.com" })).toBeNull();
   expect(scrubBreadcrumb({ category: "ui.input" })).toBeNull();
