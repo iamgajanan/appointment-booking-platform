@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   const until = new Date(now.getTime() + maximumReminderHours * 60 * 60 * 1000);
   const { data: appointments, error } = await supabase
     .from("appointments")
-    .select("id, business_id, service_id, customer_name, customer_email, start_at, end_at, status")
+    .select("id, business_id, service_id, customer_name, customer_email, start_at, end_at, status, created_at")
     .in("status", ["pending", "confirmed"])
     .not("customer_email", "is", null)
     .gte("start_at", now.toISOString())
@@ -51,9 +51,23 @@ export async function GET(request: Request) {
     }
 
     const reminderDueAt = new Date(new Date(appointment.start_at).getTime() - reminderHours * 60 * 60 * 1000);
-    const reminderWindowStart = new Date(now.getTime() - 60 * 60 * 1000);
+    // The scheduler can run many hours late, so an overdue reminder is still sent while the
+    // appointment is ahead. Someone who booked after it was due just got a confirmation instead.
+    if (reminderDueAt > now || new Date(appointment.created_at) > reminderDueAt) {
+      skipped += 1;
+      continue;
+    }
 
-    if (reminderDueAt > now || reminderDueAt < reminderWindowStart) {
+    // The claim below is per reminder time, so also check for a reminder sent under an earlier setting.
+    const { data: earlierReminder, error: earlierReminderError } = await supabase
+      .from("notification_logs")
+      .select("id")
+      .eq("appointment_id", appointment.id)
+      .ilike("notification_type", "%_hour_reminder")
+      .limit(1)
+      .maybeSingle();
+
+    if (earlierReminderError || earlierReminder) {
       skipped += 1;
       continue;
     }

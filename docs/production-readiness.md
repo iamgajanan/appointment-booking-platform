@@ -38,7 +38,7 @@ Return structured JSON errors without exposing tokens, passwords, provider respo
 
 ## Cron
 
-The appointment-reminder endpoint is called hourly by `.github/workflows/appointment-reminders.yml`. Vercel Hobby only allows one native cron invocation per day, so do not add this hourly schedule to `vercel.json`. Set `CRON_SECRET` in Vercel Production and as a GitHub Actions repository secret, and set the production URL as the `APP_URL` Actions variable. The endpoint rejects missing or invalid authorization and uses notification-log claims to prevent duplicate sends. GitHub scheduled workflows can be delayed during high load.
+The appointment-reminder endpoint is called hourly by `.github/workflows/appointment-reminders.yml`. Vercel Hobby only allows one native cron invocation per day, so do not add this hourly schedule to `vercel.json`. Set `CRON_SECRET` in Vercel Production and as a GitHub Actions repository secret, and set the production URL as the `APP_URL` Actions variable. The endpoint rejects missing or invalid authorization and uses notification-log claims to prevent duplicate sends. GitHub often runs this hourly workflow 4 to 10 hours apart. The endpoint therefore sends any reminder that is overdue but not yet sent, as long as the appointment is still ahead. Reminder times shorter than those gaps can still be missed; they need a scheduler that runs on time.
 
 ## Migration
 
