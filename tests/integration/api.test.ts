@@ -229,14 +229,22 @@ describe("GET /api/cron/appointment-reminders", () => {
   const run = (secret = "cron-secret") =>
     sendReminders(new Request("http://localhost/", { headers: { authorization: `Bearer ${secret}` } }));
 
-  /** Books an appointment whose 24-hour reminder became due half an hour ago. */
-  async function insertDueAppointment() {
-    await supabase.db.query("update business_hours set start_time = '00:00', end_time = '23:59:59'");
-    // The database rejects appointments that cross midnight, so near midnight UTC use a business where it is morning.
-    const nearMidnight = [23, 0].includes(new Date().getUTCHours());
-    await supabase.db.query("update businesses set timezone = $1", [nearMidnight ? "Asia/Tokyo" : "UTC"]);
-    return insertAppointment(new Date(Date.now() + 23.5 * 3_600_000).toISOString());
+  /** Inserts an appointment directly, without the booking rules, so times can be anything. */
+  async function insertUpcoming({ startsInHours, bookedHoursAgo }: { startsInHours: number; bookedHoursAgo: number }) {
+    await supabase.db.exec("alter table appointments disable trigger validate_appointment_booking_trigger");
+    try {
+      const { rows } = await supabase.db.query<{ id: string }>(
+        `insert into appointments (business_id, service_id, customer_name, customer_email, start_at, end_at, created_at)
+         values ($1, $2, 'Asha', 'asha@example.com', now() + $3 * interval '1 hour', now() + ($3 + 0.5) * interval '1 hour', now() - $4 * interval '1 hour')
+         returning id`,
+        [BUSINESS.id, SERVICE.id, startsInHours, bookedHoursAgo],
+      );
+      return rows[0].id;
+    } finally {
+      await supabase.db.exec("alter table appointments enable trigger validate_appointment_booking_trigger");
+    }
   }
+  const insertDueAppointment = () => insertUpcoming({ startsInHours: 23.5, bookedHoursAgo: 48 });
 
   it("rejects a wrong or unset secret", async () => {
     expect((await run("wrong")).status).toBe(401);
@@ -247,6 +255,30 @@ describe("GET /api/cron/appointment-reminders", () => {
   it("sends each due reminder once", async () => {
     await insertDueAppointment();
     expect(await (await run()).json()).toMatchObject({ sent: 1 });
+    expect(await (await run()).json()).toMatchObject({ sent: 0, skipped: 1 });
+    expect(sendEmail).toHaveBeenCalledOnce();
+  });
+
+  it("catches up when the scheduler ran many hours late", async () => {
+    await insertUpcoming({ startsInHours: 13, bookedHoursAgo: 48 });
+    expect(await (await run()).json()).toMatchObject({ sent: 1 });
+  });
+
+  it("does not send a reminder before it is due or after the appointment starts", async () => {
+    await insertUpcoming({ startsInHours: 25, bookedHoursAgo: 48 });
+    await insertUpcoming({ startsInHours: -1, bookedHoursAgo: 48 });
+    expect(await (await run()).json()).toMatchObject({ sent: 0 });
+  });
+
+  it("does not remind customers who booked after the reminder was due", async () => {
+    await insertUpcoming({ startsInHours: 5, bookedHoursAgo: 1 });
+    expect(await (await run()).json()).toMatchObject({ sent: 0, skipped: 1 });
+  });
+
+  it("does not repeat a reminder when the business changes its reminder time", async () => {
+    await insertDueAppointment();
+    await run();
+    await supabase.db.query("insert into business_notification_settings (business_id, reminder_hours) values ($1, 48)", [BUSINESS.id]);
     expect(await (await run()).json()).toMatchObject({ sent: 0, skipped: 1 });
     expect(sendEmail).toHaveBeenCalledOnce();
   });
