@@ -1,25 +1,35 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { getManageUrl } from "@/lib/booking/manage-link";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
-  const authorization = request.headers.get("authorization");
+type AdminClient = ReturnType<typeof createAdminClient>;
+
+/**
+ * Two schedulers call this route. GitHub Actions sends CRON_SECRET. The database job sends a
+ * secret it generated itself, so only the database can check it.
+ */
+async function isAuthorized(request: Request, supabase: AdminClient) {
+  const authorization = request.headers.get("authorization") ?? "";
   const expected = process.env.CRON_SECRET;
-  if (!expected || authorization !== `Bearer ${expected}`) {
+  if (expected && authorization === `Bearer ${expected}`) return true;
+
+  const candidate = /^Bearer ([0-9a-f]{64})$/.exec(authorization)?.[1];
+  if (!candidate) return false;
+  const { data, error } = await supabase.rpc("is_valid_reminder_secret", { candidate });
+  if (error) await reportFailure("Check reminder secret", { code: error.code });
+  return data === true;
+}
+
+export async function GET(request: Request) {
+  const supabase = createAdminClient();
+  if (!(await isAuthorized(request, supabase))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceRoleKey) {
-    return NextResponse.json({ error: "Supabase server configuration is missing" }, { status: 500 });
-  }
-
-  const supabase = createClient(url, serviceRoleKey, { auth: { persistSession: false } });
   const now = new Date();
   const maximumReminderHours = 72;
   const until = new Date(now.getTime() + maximumReminderHours * 60 * 60 * 1000);
@@ -29,7 +39,8 @@ export async function GET(request: Request) {
     .in("status", ["pending", "confirmed"])
     .not("customer_email", "is", null)
     .gte("start_at", now.toISOString())
-    .lte("start_at", until.toISOString());
+    .lte("start_at", until.toISOString())
+    .order("start_at");
 
   if (error) {
     await reportFailure("Load appointments for reminders", { code: error.code });
@@ -40,13 +51,18 @@ export async function GET(request: Request) {
   let skipped = 0;
   let disabled = 0;
 
-  for (const appointment of appointments ?? []) {
-    const { data: settings } = await supabase
-      .from("business_notification_settings")
-      .select("email_reminders, reminder_hours")
-      .eq("business_id", appointment.business_id)
-      .maybeSingle();
+  const businessIds = [...new Set((appointments ?? []).map((appointment) => appointment.business_id))];
+  const { data: allSettings, error: settingsError } = businessIds.length
+    ? await supabase.from("business_notification_settings").select("business_id, email_reminders, reminder_hours").in("business_id", businessIds)
+    : { data: [], error: null };
+  if (settingsError) {
+    await reportFailure("Load reminder settings", { code: settingsError.code });
+    return NextResponse.json({ error: "Unable to load reminder settings" }, { status: 500 });
+  }
+  const settingsByBusiness = new Map((allSettings ?? []).map((settings) => [settings.business_id, settings]));
 
+  for (const appointment of appointments ?? []) {
+    const settings = settingsByBusiness.get(appointment.business_id);
     const remindersEnabled = settings?.email_reminders ?? true;
     const reminderHours = settings?.reminder_hours ?? 24;
 

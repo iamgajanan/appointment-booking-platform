@@ -160,6 +160,15 @@ export async function startSupabaseServer({ port = 0 } = {}) {
       }
       if (url.pathname === "/auth/v1/logout") return send(204);
 
+      const rpc = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(url.pathname)?.[1];
+      if (rpc) {
+        const names = Object.keys(body ?? {});
+        const args = names.map((name, index) => `${identifier(name)} => $${index + 1}`).join(", ");
+        const role = token === SERVICE_ROLE_KEY ? "service_role" : userFromToken(token) ? "authenticated" : "anon";
+        const { rows } = await queryAs(db, { role }, `select public.${identifier(rpc)}(${args}) as result`, Object.values(body ?? {}));
+        return send(200, rows[0].result);
+      }
+
       const table = /^\/rest\/v1\/([a-z_]+)$/.exec(url.pathname)?.[1];
       if (!table) return send(404, { message: `Not implemented: ${url.pathname}` });
       if (failingTables.has(table)) return send(500, { code: "XX000", message: "Simulated database failure" });
