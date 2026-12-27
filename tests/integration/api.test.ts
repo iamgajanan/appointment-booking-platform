@@ -83,14 +83,15 @@ describe("POST /api/public/appointments", () => {
   const book = (changes: object = {}) =>
     createBooking(new Request("http://localhost/", { method: "POST", body: JSON.stringify({ ...valid, ...changes }) }));
 
-  it("stores a cleaned-up booking and emails the customer", async () => {
+  it("stores a cleaned-up booking and emails the customer and the owner", async () => {
     const response = await book();
     expect(response.status).toBe(201);
     const { appointment, managePath } = await response.json();
     expect(readManageToken(managePath.replace("/manage/", ""))).toBe(appointment.id);
     const { rows } = await supabase.db.query("select customer_name, customer_email, status from appointments where id = $1", [appointment.id]);
     expect(rows[0]).toEqual({ customer_name: "Asha Rao", customer_email: "asha@example.com", status: "confirmed" });
-    expect(sendEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerEmail: "asha@example.com", serviceName: SERVICE.name }));
+    expect(sendEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerEmail: "asha@example.com", serviceName: SERVICE.name, manageUrl: expect.stringContaining(managePath) }));
+    expect(sendOwnerEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ change: "booked", ownerEmail: OWNER.email, customerPhone: "+91 98765 43210" }));
   });
 
   it("respects the business's confirmation email setting", async () => {

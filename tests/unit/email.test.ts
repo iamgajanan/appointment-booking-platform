@@ -26,7 +26,7 @@ it("sends an escaped email with the time in India", async () => {
   expect(await sendAppointmentEmail(input)).toEqual({ sent: true, skipped: false });
 
   const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
-  expect(body).toMatchObject({ to: ["asha@example.com"], subject: "Asha & Sons: Appointment Confirmed" });
+  expect(body).toMatchObject({ to: ["asha@example.com"], subject: expect.stringMatching(/^Asha & Sons: Appointment Confirmed – 10 Mar, 9:00\sam$/i) });
   expect(body.html).not.toContain("<script>");
   expect(body.html).toContain("Asha &amp; Sons");
   expect(body.html).toMatch(/9:00\sam/i);
@@ -67,6 +67,16 @@ it("tells the owner both times when a customer reschedules, with the name escape
   expect(html).not.toContain("<b>Eve</b>");
   expect(html).toContain("11 March 2027");
   expect(html).toContain("10 March 2027");
+});
+
+it("tells the owner about a new booking, with the customer's contact details escaped", async () => {
+  const html = await getSentHtml(() => sendOwnerChangeEmail({
+    ownerEmail: "owner@example.com", businessName: "Asha", customerName: "Eve", change: "booked",
+    startAt: "2027-03-11T03:30:00Z", customerPhone: "+91 98765 43210", customerEmail: "<i>eve</i>@example.com",
+  }));
+  expect(html).toContain("booked an appointment on your booking page");
+  expect(html).toContain("+91 98765 43210");
+  expect(html).not.toContain("<i>");
 });
 
 it("skips when there is no recipient or no configuration", async () => {
