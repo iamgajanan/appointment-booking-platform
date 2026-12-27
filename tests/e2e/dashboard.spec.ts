@@ -155,3 +155,29 @@ test("every screen fits a phone, opens from the menu, and has no script errors",
   }
   expect(problems).toEqual([]);
 });
+
+test("login stays busy until the dashboard opens, and slow screens show a placeholder", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(OWNER.email);
+  await page.getByLabel("Password", { exact: true }).fill(OWNER.password);
+  // Hold back the dashboard, as a slow connection would.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/dashboard/, async (route) => { await held; await route.continue(); });
+  await page.getByRole("button", { name: /log in/i }).click();
+  await page.waitForResponse(/auth\/v1\/token/);
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("button", { name: "Signing in…" })).toBeDisabled();
+  release();
+  await expect(page.getByRole("heading", { level: 1, name: BUSINESS.name })).toBeVisible();
+  await page.unroute(/\/dashboard/);
+
+  await page.waitForLoadState("networkidle");
+  await page.route(/\/customers\?/, async (route) => {
+    if (!route.request().headers()["next-router-prefetch"]) await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
+  await page.getByRole("navigation", { name: "Business" }).getByRole("link", { name: "Customers" }).click();
+  await expect(page.getByRole("status", { name: "Loading" })).toBeVisible({ timeout: 700 });
+  await expect(page.getByRole("heading", { level: 1, name: "Customers" })).toBeVisible();
+});

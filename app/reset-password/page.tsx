@@ -28,11 +28,9 @@ export default function ResetPasswordPage() {
       tokenUsed.current = true;
     }
     const { error: updateError } = await supabase.auth.updateUser({ password });
-    setLoading(false);
-    if (updateError) { setError(updateError.name === "AuthSessionMissingError" ? "Open the link in your email again, or ask for a new one below." : updateError.message); return; }
+    if (updateError) { setLoading(false); setError(updateError.name === "AuthSessionMissingError" ? "Open the link in your email again, or ask for a new one below." : updateError.message); return; }
     await supabase.auth.signOut({ scope: "others" });
-    router.push("/dashboard");
-    router.refresh();
+    router.replace("/dashboard");
   }
 
   return (
@@ -43,7 +41,7 @@ export default function ResetPasswordPage() {
         <label>New password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} autoComplete="new-password" required /></label>
         <label>Confirm password<input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={8} autoComplete="new-password" required /></label>
         {error && <p className="auth-error" role="alert">{error}</p>}
-        <button className="button button-dark" type="submit" disabled={loading}>{loading ? "Saving…" : "Save password ↗"}</button>
+        <button className="button button-dark" type="submit" disabled={loading}>{loading ? <><span aria-hidden className="spinner" /> Saving…</> : "Save password ↗"}</button>
       </form>
       <p className="auth-bottom"><Link href="/forgot-password">Send me a new link</Link> · <Link href="/login">Log in</Link></p>
     </div></main>

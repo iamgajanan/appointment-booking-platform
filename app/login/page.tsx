@@ -19,10 +19,9 @@ export default function LoginPage() {
     setError("");
     setLoading(true);
     const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-    setLoading(false);
-    if (signInError) { setError(signInError.message); return; }
-    router.push("/dashboard");
-    router.refresh();
+    if (signInError) { setLoading(false); setError(signInError.message); return; }
+    // The button stays busy until the dashboard replaces this page.
+    router.replace("/dashboard");
   }
 
   return (
@@ -34,7 +33,7 @@ export default function LoginPage() {
         <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="••••••••" required /></label>
         <div className="auth-row"><label className="check"><input type="checkbox" /> Remember me</label><Link href="/forgot-password">Forgot password?</Link></div>
         {error && <p className="auth-error" role="alert">{error}</p>}
-        <button className="button button-dark" type="submit" disabled={loading}>{loading ? "Signing in…" : "Log in ↗"}</button>
+        <button className="button button-dark" type="submit" disabled={loading}>{loading ? <><span aria-hidden className="spinner" /> Signing in…</> : "Log in ↗"}</button>
       </form>
       <p className="auth-bottom">New to appointly? <Link href="/signup">Get started</Link></p>
       <Link href="/" className="back-link">← Back to website</Link>

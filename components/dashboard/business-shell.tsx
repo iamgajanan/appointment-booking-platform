@@ -67,7 +67,7 @@ export function BusinessShell({ business, businesses, email, children }: Props) 
               href={`${base}${section.path}`}
               aria-current={active ? "page" : undefined}
               onClick={() => menu.current?.close()}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold ${active ? "bg-[#e3f0dd] text-[#1d3d25]" : "text-[#4a5a4f] hover:bg-[#f1f5ee]"}`}
+              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${active ? "bg-[#e3f0dd] text-[#1d3d25]" : "text-[#4a5a4f] hover:bg-[#f1f5ee]"}`}
             >
               <section.icon aria-hidden size={20} weight={active ? "fill" : "regular"} /> {section.label}
             </Link>
@@ -98,7 +98,7 @@ export function BusinessShell({ business, businesses, email, children }: Props) 
         ref={menu}
         aria-label="Menu"
         onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}
-        className="m-0 h-dvh max-h-none w-72 max-w-[85vw] bg-white p-0 text-[#18221d] backdrop:bg-black/40"
+        className="m-0 h-dvh max-h-none w-72 max-w-[85vw] bg-white p-0 text-[#18221d] backdrop:bg-black/40 open:animate-in open:slide-in-from-left motion-reduce:animate-none"
       >
         <div className="flex h-full flex-col overflow-y-auto px-4 py-4">
           <button type="button" aria-label="Close menu" onClick={() => menu.current?.close()} className="mb-2 grid h-11 w-11 shrink-0 place-items-center self-end rounded-xl"><X aria-hidden size={22} /></button>
@@ -108,7 +108,7 @@ export function BusinessShell({ business, businesses, email, children }: Props) 
 
       <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
         {!business.isActive && <p className="mb-6 rounded-2xl border border-[#f0d9a8] bg-[#fff6e0] px-5 py-4 text-sm text-[#6f4b0c]">Online booking is paused, so customers can&apos;t book right now. Contact Appointly to turn it back on.</p>}
-        {children}
+        <div key={pathname} className="page-enter">{children}</div>
       </main>
     </div>
   );
