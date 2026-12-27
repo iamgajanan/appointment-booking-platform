@@ -1,0 +1,81 @@
+import { NextResponse } from "next/server";
+import { getAppOrigin } from "@/lib/app-origin";
+import { inviteUser } from "@/lib/auth/access-link";
+import { getPlatformAdmin } from "@/lib/auth/platform-admin";
+import { reportFailure } from "@/lib/monitoring/report-failure";
+import { sendAccountEmail } from "@/lib/notifications/account-email";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+function text(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function isTimezone(value: string) {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function createSlug(name: string) {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "business";
+  return `${base}-${crypto.randomUUID().slice(0, 5)}`;
+}
+
+/** Adds a business and gives its owner a login. */
+export async function POST(request: Request) {
+  try {
+    if (!(await getPlatformAdmin())) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+    const body = await request.json().catch(() => null);
+    const name = text(body?.name);
+    const ownerName = text(body?.ownerName);
+    const ownerEmail = text(body?.ownerEmail).toLowerCase();
+    const phone = text(body?.phone);
+    const timezone = text(body?.timezone) || "Asia/Kolkata";
+    if (!name || name.length > 120) return NextResponse.json({ error: "Enter a business name of up to 120 characters" }, { status: 400 });
+    if (!ownerName || ownerName.length > 120) return NextResponse.json({ error: "Enter the owner's name" }, { status: 400 });
+    if (ownerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) return NextResponse.json({ error: "Enter a valid owner email" }, { status: 400 });
+    if (phone.length > 32) return NextResponse.json({ error: "Phone number is too long" }, { status: 400 });
+    if (!isTimezone(timezone)) return NextResponse.json({ error: "Choose a valid timezone" }, { status: 400 });
+
+    const supabase = createAdminClient();
+    const origin = getAppOrigin(request);
+    const owner = await inviteUser(supabase, ownerEmail, ownerName, origin);
+    const slug = createSlug(name);
+
+    const { data: business, error } = await supabase
+      .from("businesses")
+      .insert({
+        owner_id: owner.userId,
+        name,
+        slug,
+        category: text(body?.category) || null,
+        timezone,
+        phone: phone || null,
+        business_id: slug,
+        business_name: name,
+      })
+      .select("id, name, slug")
+      .single();
+    if (error) throw error;
+
+    const { error: settingsError } = await supabase.from("business_booking_settings").insert({ business_id: business.id });
+    if (settingsError) {
+      // A business without settings cannot take bookings, so do not leave half of one behind.
+      await supabase.from("businesses").delete().eq("id", business.id);
+      throw settingsError;
+    }
+
+    const email = owner.url
+      ? await sendAccountEmail(ownerEmail, { kind: "invite", url: owner.url, businessName: name })
+      : await sendAccountEmail(ownerEmail, { kind: "business-added", url: `${origin}/login`, businessName: name });
+
+    return NextResponse.json({ business, emailSent: email.sent }, { status: 201 });
+  } catch (error) {
+    await reportFailure("Add business", { error });
+    return NextResponse.json({ error: "Unable to add the business" }, { status: 500 });
+  }
+}

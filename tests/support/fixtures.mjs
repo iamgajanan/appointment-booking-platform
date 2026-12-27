@@ -4,6 +4,8 @@ export const ANON_KEY = "test-anon-key";
 export const OWNER = { id: "11111111-1111-4111-8111-111111111111", email: "owner@example.com", password: "owner-password" };
 export const OTHER_OWNER = { id: "22222222-2222-4222-8222-222222222222", email: "other@example.com", password: "other-password" };
 
+export const ADMIN = { id: "33333333-3333-4333-8333-333333333333", email: "admin@example.com", password: "admin-password" };
+
 export const BUSINESS = { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Asha Dental", slug: "asha-dental" };
 export const OTHER_BUSINESS = { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name: "Ravi Salon", slug: "ravi-salon" };
 
@@ -14,13 +16,14 @@ export const OTHER_SERVICE = { id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", name:
 /** Two businesses in India, open 09:00-17:00 every day, with 30-minute services. */
 export async function seed(db) {
   await db.exec("truncate auth.users cascade");
-  for (const user of [OWNER, OTHER_OWNER]) {
+  for (const user of [OWNER, OTHER_OWNER, ADMIN]) {
     await db.query("insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3)", [
       user.id,
       user.email,
       { full_name: user.email.split("@")[0] },
     ]);
   }
+  await db.query("insert into platform_admins (user_id) values ($1)", [ADMIN.id]);
   for (const [business, owner] of [[BUSINESS, OWNER], [OTHER_BUSINESS, OTHER_OWNER]]) {
     await db.query(
       "insert into businesses (id, owner_id, name, slug, category, timezone) values ($1, $2, $3, $4, 'Clinic', 'Asia/Kolkata')",

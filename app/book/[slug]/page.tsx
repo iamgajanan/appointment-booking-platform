@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { StatusPage } from "@/components/status-page";
 import { createAdminClient } from "@/lib/supabase/admin";
 import BookingAvailabilityClient from "./booking-availability-client";
 
@@ -16,12 +17,15 @@ export default async function PublicBookingPage({
 
   const { data: business, error: businessError } = await supabase
     .from("businesses")
-    .select("id, name, slug, category, timezone")
+    .select("id, name, slug, category, timezone, is_active")
     .eq("slug", slug)
     .maybeSingle();
 
   if (businessError) throw new Error("Unable to load the booking page");
   if (!business) notFound();
+  if (!business.is_active) {
+    return <StatusPage title={business.name} message="This business is not taking online bookings right now. Please contact them directly." />;
+  }
 
   const { data: services, error: servicesError } = await supabase
     .from("services")

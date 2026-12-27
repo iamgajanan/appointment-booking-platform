@@ -36,7 +36,7 @@ export default function LoginPage() {
         {error && <p className="auth-error" role="alert">{error}</p>}
         <button className="button button-dark" type="submit" disabled={loading}>{loading ? "Signing in…" : "Log in ↗"}</button>
       </form>
-      <p className="auth-bottom">New to appointly? <Link href="/signup">Create an account</Link></p>
+      <p className="auth-bottom">New to appointly? <Link href="/signup">Get started</Link></p>
       <Link href="/" className="back-link">← Back to website</Link>
     </div></main>
   );

@@ -2,11 +2,9 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
 import "../auth.css";
 
 export default function ForgotPasswordPage() {
-  const supabase = createClient();
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -14,10 +12,11 @@ export default function ForgotPasswordPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(""); setMessage(""); setLoading(true);
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` });
-    setLoading(false);
-    if (resetError) { setError(resetError.message); return; }
-    setMessage("If an account exists for this email, a password reset link has been sent.");
+    try {
+      const response = await fetch("/api/public/password-reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
+      if (!response.ok) { setError((await response.json()).error); return; }
+      setMessage("If this email has a login, a link to choose a new password is on its way. Check your spam folder too.");
+    } catch { setError("Something went wrong. Please try again."); } finally { setLoading(false); }
   }
 
   return (

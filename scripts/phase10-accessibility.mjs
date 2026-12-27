@@ -8,6 +8,7 @@ const exists = async (path) => {
 };
 
 const dashboard = await read("app/dashboard/dashboard-client.tsx");
+const admin = await read("app/admin/admin-client.tsx");
 
 // 10A: Responsive dashboard and business navigation coverage.
 check("10A dashboard uses responsive layout classes", /sm:|md:|lg:|xl:/.test(dashboard), "Dashboard must include responsive breakpoints.");
@@ -29,10 +30,10 @@ for (const path of requiredPaths) {
 
 // 10C: Keyboard and accessibility-oriented source safeguards.
 check("10C dashboard uses semantic main landmark", /<main\b/.test(dashboard), "Dashboard must expose a main landmark.");
-check("10C dashboard form controls have labels", /<label\b/.test(dashboard) && /<input\b/.test(dashboard) && /<select\b/.test(dashboard), "Form controls must remain associated with visible labels.");
+check("10C admin form controls have labels", /<label\b/.test(admin) && /<input\b/.test(admin) && /<select\b/.test(admin), "Form controls must remain associated with visible labels.");
 check("10C dashboard actions use native controls", /<button\b/.test(dashboard) && /<Link\b/.test(dashboard), "Interactive actions must use keyboard-accessible native controls or links.");
-check("10C async actions expose disabled state", /disabled=\{saving\}/.test(dashboard), "Submit action must expose a disabled state while saving.");
-check("10C user-facing errors are rendered", /setupError &&/.test(dashboard) && /error &&/.test(dashboard), "User-facing error messages must remain visible.");
+check("10C async actions expose disabled state", /disabled=\{saving\}/.test(admin), "Submit action must expose a disabled state while saving.");
+check("10C user-facing errors are rendered", /setupError &&/.test(dashboard) && /role=\{notice\.failed \? "alert"/.test(admin), "User-facing error messages must remain visible.");
 
 // 10D: Route and file integrity checks for the mobile/accessibility review.
 for (const path of ["app/dashboard/page.tsx", "app/dashboard/dashboard-client.tsx", ...requiredPaths]) {

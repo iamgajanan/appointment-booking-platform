@@ -1,44 +1,23 @@
-"use client";
-
+import type { Metadata } from "next";
 import Link from "next/link";
-import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { CONTACT_EMAIL } from "@/lib/site";
 import "../auth.css";
 
-export default function SignupPage() {
-  const router = useRouter();
-  const supabase = createClient();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const [loading, setLoading] = useState(false);
+export const metadata: Metadata = { title: "Get started — Appointly" };
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(""); setMessage(""); setLoading(true);
-    const { data, error: signUpError } = await supabase.auth.signUp({ email, password, options: { data: { full_name: name }, emailRedirectTo: `${window.location.origin}/auth/confirm` } });
-    setLoading(false);
-    if (signUpError) { setError(signUpError.message); return; }
-    if (data.session) { router.push("/dashboard"); router.refresh(); return; }
-    setMessage("Account created. Check your email to confirm your account before signing in.");
-  }
-
+export default function GetStartedPage() {
   return (
     <main className="auth-shell"><div className="auth-card">
       <Link href="/" className="brand"><span className="brand-mark">✳</span> appointly</Link>
-      <div className="auth-heading"><h1>Create your account</h1><p>Start managing bookings for your business.</p></div>
-      <form className="auth-form" onSubmit={handleSubmit}>
-        <label>Full name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" required /></label>
-        <label>Work email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" required /></label>
-        <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Create a password" minLength={6} required /></label>
-        {error && <p className="auth-error" role="alert">{error}</p>}{message && <p className="auth-success" role="status">{message}</p>}
-        <button className="button button-dark" type="submit" disabled={loading}>{loading ? "Creating account…" : "Create account ↗"}</button>
-        <p className="legal-note">By creating an account, you agree to the <Link href="/terms">terms of use</Link> and <Link href="/privacy">privacy policy</Link>.</p>
-      </form>
-      <p className="auth-bottom">Already have an account? <Link href="/login">Log in</Link></p><Link href="/" className="back-link">← Back to website</Link>
+      <div className="auth-heading">
+        <h1>Get started</h1>
+        <p>We set up each business ourselves. Email us your business name, what you do and your phone number, and we&apos;ll send you a login.</p>
+      </div>
+      <div className="auth-form">
+        <a className="button button-dark" href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Appointly for my business")}`}>Email us ↗</a>
+        <p className="legal-note">Or write to {CONTACT_EMAIL}.</p>
+      </div>
+      <p className="auth-bottom">Already have a login? <Link href="/login">Log in</Link></p><Link href="/" className="back-link">← Back to website</Link>
     </div></main>
   );
 }

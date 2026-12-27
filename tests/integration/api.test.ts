@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ANON_KEY, BUSINESS, INACTIVE_SERVICE, indiaDate, indiaTime, OTHER_BUSINESS, OTHER_OWNER, OTHER_SERVICE, OWNER, seed, SERVICE, SERVICE_ROLE_KEY,
+  ADMIN, ANON_KEY, BUSINESS, INACTIVE_SERVICE, indiaDate, indiaTime, OTHER_BUSINESS, OTHER_OWNER, OTHER_SERVICE, OWNER, seed, SERVICE, SERVICE_ROLE_KEY,
 } from "../support/fixtures.mjs";
 import { startSupabaseServer } from "../support/supabase-server.mjs";
 
@@ -13,20 +13,31 @@ vi.mock("next/headers", () => ({
   }),
 }));
 vi.mock("@/lib/notifications/email", () => ({ sendAppointmentEmail: vi.fn(), sendOwnerChangeEmail: vi.fn() }));
+vi.mock("@/lib/notifications/account-email", () => ({ sendAccountEmail: vi.fn() }));
+// Outside Next.js there is no response to wait for, so collect the work and let tests run it.
+const afterResponse = vi.hoisted(() => [] as (() => Promise<void>)[]);
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (task: () => Promise<void>) => void afterResponse.push(task),
+}));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), flush: vi.fn(async () => true) }));
 
 import * as Sentry from "@sentry/nextjs";
+import { POST as sendAccessLink } from "@/app/api/admin/businesses/[id]/access-link/route";
+import { PATCH as setBusinessActive } from "@/app/api/admin/businesses/[id]/route";
+import { POST as addBusiness } from "@/app/api/admin/businesses/route";
 import { PATCH as updateAppointment } from "@/app/api/businesses/[id]/appointments/[appointmentId]/route";
 import { DELETE as removeClosure } from "@/app/api/businesses/[id]/closures/[closureId]/route";
 import { POST as addClosure } from "@/app/api/businesses/[id]/closures/route";
 import { PUT as saveHours } from "@/app/api/businesses/[id]/hours/route";
 import { GET as listAppointments } from "@/app/api/businesses/[id]/appointments/route";
-import { POST as createBusiness } from "@/app/api/businesses/route";
 import { GET as sendReminders } from "@/app/api/cron/appointment-reminders/route";
 import { POST as createBooking } from "@/app/api/public/appointments/route";
 import { GET as getAvailability } from "@/app/api/public/availability/route";
 import { POST as changeBooking } from "@/app/api/public/manage/[token]/route";
+import { POST as requestPasswordReset } from "@/app/api/public/password-reset/route";
 import { createManageToken, readManageToken } from "@/lib/booking/manage-link";
+import { sendAccountEmail } from "@/lib/notifications/account-email";
 import { sendAppointmentEmail, sendOwnerChangeEmail } from "@/lib/notifications/email";
 import { resetMemoryRateLimits } from "@/lib/security/rate-limit";
 import { createClient } from "@/lib/supabase/server";
@@ -34,12 +45,16 @@ import { createClient } from "@/lib/supabase/server";
 let supabase: Awaited<ReturnType<typeof startSupabaseServer>>;
 const sendEmail = vi.mocked(sendAppointmentEmail);
 const sendOwnerEmail = vi.mocked(sendOwnerChangeEmail);
+const accountEmail = vi.mocked(sendAccountEmail);
 const day = indiaDate(3);
 
 beforeAll(async () => { supabase = await startSupabaseServer(); });
 afterAll(() => supabase.close());
 beforeEach(async () => {
   await seed(supabase.db);
+  supabase.resetUsers();
+  afterResponse.length = 0;
+  accountEmail.mockReset().mockResolvedValue({ sent: true, skipped: false });
   supabase.failingTables.clear();
   cookieJar.clear();
   resetMemoryRateLimits();
@@ -273,7 +288,6 @@ describe("owner APIs", () => {
   it("require a signed-in user", async () => {
     expect((await listAppointments(new Request("http://localhost/"), params(BUSINESS.id))).status).toBe(401);
     expect((await patch(crypto.randomUUID(), { status: "cancelled" })).status).toBe(401);
-    expect((await createBusiness(new Request("http://localhost/", { method: "POST", body: "{}" }))).status).toBe(401);
   });
 
   it("hide other businesses' appointments", async () => {
@@ -366,15 +380,144 @@ describe("owner APIs", () => {
     expect((await remove(BUSINESS.id)).status).toBe(200);
     expect((await availability()).slots).toHaveLength(15);
   });
+});
 
-  it("create a business with its booking settings", async () => {
+describe("platform admin APIs", () => {
+  const request = (body: object = {}) => new Request("http://localhost/", { method: "POST", body: JSON.stringify(body) });
+  const params = (id: string) => ({ params: Promise.resolve({ id }) });
+  const details = { name: "New Clinic", ownerName: "Meera", ownerEmail: "Meera@Example.com", timezone: "Asia/Kolkata" };
+  const countBusinesses = async () =>
+    (await supabase.db.query<{ count: number }>("select count(*)::int as count from businesses")).rows[0].count;
+
+  it("do not exist for visitors or business owners", async () => {
+    const attempt = async () => [
+      (await addBusiness(request(details))).status,
+      (await setBusinessActive(request({ isActive: false }), params(BUSINESS.id))).status,
+      (await sendAccessLink(request(), params(BUSINESS.id))).status,
+    ];
+    expect(await attempt()).toEqual([404, 404, 404]);
     await signIn(OWNER);
-    const response = await createBusiness(new Request("http://localhost/", { method: "POST", body: JSON.stringify({ name: "New Clinic" }) }));
+    expect(await attempt()).toEqual([404, 404, 404]);
+    expect(await countBusinesses()).toBe(2);
+    expect(accountEmail).not.toHaveBeenCalled();
+  });
+
+  it("fail closed when admin access cannot be checked", async () => {
+    await signIn(ADMIN);
+    supabase.failingTables.add("platform_admins");
+    expect((await addBusiness(request(details))).status).toBe(500);
+    expect(await countBusinesses()).toBe(2);
+  });
+
+  it("add a business, invite its owner, and let the owner see only that business", async () => {
+    await signIn(ADMIN);
+    const response = await addBusiness(request(details));
     expect(response.status).toBe(201);
-    const { business } = await response.json();
+    const { business, emailSent } = await response.json();
+    expect(emailSent).toBe(true);
     expect(business.slug).toMatch(/^new-clinic-[0-9a-f]{5}$/);
-    const { rows } = await supabase.db.query("select 1 from business_booking_settings where business_id = $1", [business.id]);
-    expect(rows).toHaveLength(1);
+    expect((await supabase.db.query("select 1 from business_booking_settings where business_id = $1", [business.id])).rows).toHaveLength(1);
+    expect(accountEmail).toHaveBeenCalledExactlyOnceWith("meera@example.com", expect.objectContaining({ kind: "invite", businessName: "New Clinic" }));
+
+    const { url } = accountEmail.mock.calls[0][1];
+    const link = new URLSearchParams(new URL(url).hash.slice(1));
+    cookieJar.clear();
+    const client = await createClient();
+    expect((await client.auth.verifyOtp({ token_hash: link.get("token")!, type: "invite" })).error).toBeNull();
+    expect((await client.from("businesses").select("name")).data).toEqual([{ name: "New Clinic" }]);
+    // The link works once.
+    expect((await client.auth.verifyOtp({ token_hash: link.get("token")!, type: "invite" })).error).not.toBeNull();
+  });
+
+  it("add a second business to an existing login without resetting its password", async () => {
+    await signIn(ADMIN);
+    expect((await addBusiness(request({ ...details, ownerEmail: OWNER.email }))).status).toBe(201);
+    expect(accountEmail).toHaveBeenCalledExactlyOnceWith(OWNER.email, expect.objectContaining({ kind: "business-added", url: "http://localhost/login" }));
+    const { rows } = await supabase.db.query("select 1 from businesses where owner_id = $1", [OWNER.id]);
+    expect(rows).toHaveLength(2);
+  });
+
+  it("say when the invitation email failed", async () => {
+    await signIn(ADMIN);
+    accountEmail.mockResolvedValue({ sent: false, skipped: false });
+    expect(await (await addBusiness(request(details))).json()).toMatchObject({ emailSent: false });
+  });
+
+  it("leave nothing half-made when setup fails", async () => {
+    await signIn(ADMIN);
+    supabase.failingTables.add("business_booking_settings");
+    expect((await addBusiness(request(details))).status).toBe(500);
+    expect(await countBusinesses()).toBe(2);
+    expect(accountEmail).not.toHaveBeenCalled();
+  });
+
+  it.each([[{ name: " " }], [{ ownerName: "" }], [{ ownerEmail: "nope" }], [{ timezone: "Mars/Base" }]])("reject %j", async (change) => {
+    await signIn(ADMIN);
+    expect((await addBusiness(request({ ...details, ...change }))).status).toBe(400);
+    expect(await countBusinesses()).toBe(2);
+  });
+
+  it("pause and resume bookings without touching existing ones", async () => {
+    const id = await insertAppointment();
+    await signIn(ADMIN);
+    const availability = () => getAvailability(new Request(`http://localhost/?slug=${BUSINESS.slug}&date=${day}`));
+    const book = () => createBooking(request({
+      slug: BUSINESS.slug, serviceId: SERVICE.id, customerName: "Asha", startAt: indiaTime(day, "12:00"), endAt: indiaTime(day, "12:30"),
+    }));
+    expect((await setBusinessActive(request({ isActive: false }), params(BUSINESS.id))).status).toBe(200);
+    expect((await availability()).status).toBe(409);
+    expect((await book()).status).toBe(400);
+    const cancel = await changeBooking(request({ action: "cancel" }), { params: Promise.resolve({ token: createManageToken(id) }) });
+    expect(cancel.status).toBe(200);
+
+    expect((await setBusinessActive(request({ isActive: true }), params(BUSINESS.id))).status).toBe(200);
+    expect((await book()).status).toBe(201);
+    expect((await setBusinessActive(request({ isActive: "no" }), params(BUSINESS.id))).status).toBe(400);
+    expect((await setBusinessActive(request({ isActive: true }), params(crypto.randomUUID()))).status).toBe(404);
+    expect((await setBusinessActive(request({ isActive: true }), params("x"))).status).toBe(404);
+  });
+
+  it("send a reset to active owners, and a fresh invitation to owners who never signed in", async () => {
+    await signIn(ADMIN);
+    expect((await sendAccessLink(request(), params(BUSINESS.id))).status).toBe(200);
+    expect(accountEmail).toHaveBeenLastCalledWith(OWNER.email, expect.objectContaining({ kind: "reset" }));
+
+    const { business } = await (await addBusiness(request(details))).json();
+    expect((await sendAccessLink(request(), params(business.id))).status).toBe(200);
+    expect(accountEmail).toHaveBeenLastCalledWith("meera@example.com", expect.objectContaining({ kind: "invite" }));
+
+    accountEmail.mockResolvedValue({ sent: false, skipped: false });
+    expect((await sendAccessLink(request(), params(BUSINESS.id))).status).toBe(502);
+  });
+});
+
+describe("POST /api/public/password-reset", () => {
+  const ask = async (email: string, ip = "203.0.113.1") => {
+    const response = await requestPasswordReset(new Request("http://localhost/", { method: "POST", headers: { "x-real-ip": ip }, body: JSON.stringify({ email }) }));
+    const answer = { status: response.status, body: await response.json() };
+    await Promise.all(afterResponse.splice(0).map((task) => task()));
+    return answer;
+  };
+
+  it("gives the same answer whether or not the login exists, and emails only real ones", async () => {
+    const real = await ask(` ${OWNER.email.toUpperCase()} `);
+    const unknown = await ask("stranger@example.com");
+    expect(real).toEqual({ status: 200, body: { ok: true } });
+    expect(unknown).toEqual(real);
+    expect(accountEmail).toHaveBeenCalledExactlyOnceWith(OWNER.email, expect.objectContaining({ kind: "reset" }));
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("cannot be used to flood an inbox, or to try many addresses", async () => {
+    for (let i = 0; i < 5; i += 1) expect((await ask(OWNER.email, `203.0.113.${i}`)).status).toBe(200);
+    expect(accountEmail).toHaveBeenCalledTimes(3);
+    const statuses = [];
+    for (let i = 0; i < 11; i += 1) statuses.push((await ask(`user${i}@example.com`, "198.51.100.1")).status);
+    expect(statuses.at(-1)).toBe(429);
+  });
+
+  it("rejects something that is not an email address", async () => {
+    expect((await ask("nope")).status).toBe(400);
   });
 });
 
