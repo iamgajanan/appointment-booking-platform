@@ -8,8 +8,7 @@ import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 
 const migrationsDirectory = fileURLToPath(new URL("../../supabase/migrations/", import.meta.url));
 
-// Supabase provides the roles and auth schema. The two functions belong to other
-// apps in the shared Supabase project, but one of our migrations alters them.
+// Supabase provides the roles and auth schema.
 const PLATFORM_SQL = `
   create role anon nologin;
   create role authenticated nologin;
@@ -22,9 +21,6 @@ const PLATFORM_SQL = `
   );
   create function auth.uid() returns uuid language sql stable
     as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-  create function public.touch_test_suite_updated_at() returns trigger language plpgsql
-    as $$ begin return new; end $$;
-  create function public.create_workspace_project(text, text) returns void language sql as $$ $$;
 
   -- Stand-ins for the pg_cron, pg_net and Vault extensions. They record calls instead of acting on them.
   create schema extensions;
