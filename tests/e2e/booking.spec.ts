@@ -35,7 +35,7 @@ test.describe("a customer in another timezone", () => {
 
     await page.goto("/login");
     await signIn(page);
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(/\/dashboard\/business\/[^/]+$/);
     await page.goto(`/dashboard/business/${BUSINESS.id}/appointments`);
     await expect(page.getByText("Asha Rao").first()).toBeVisible();
   });
@@ -46,8 +46,8 @@ test("an owner adds a lunch break and a holiday that customers see", async ({ pa
   const weekday = new Date(`${day}T00:00:00Z`).toLocaleDateString("en", { weekday: "long", timeZone: "UTC" });
   await page.goto("/login");
   await signIn(page);
-  await expect(page).toHaveURL(/\/dashboard$/);
-  await page.goto(`/dashboard/business/${BUSINESS.id}/settings`);
+  await expect(page).toHaveURL(/\/dashboard\/business\/[^/]+$/);
+  await page.goto(`/dashboard/business/${BUSINESS.id}/hours`);
 
   const dayCard = page.locator("div.rounded-2xl", { has: page.getByRole("heading", { name: weekday, exact: true }) });
   await dayCard.getByRole("button", { name: "+ Add break" }).click();

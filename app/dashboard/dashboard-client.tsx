@@ -2,17 +2,51 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { cardClass, EmptyState, mutedText, primaryButton, secondaryButton } from "@/components/dashboard/ui";
 import { CONTACT_EMAIL } from "@/lib/site";
 import { createClient } from "@/lib/supabase/client";
 
-type Business = { id: string; name: string; slug: string; category: string | null; timezone: string; phone: string | null; whatsapp_number: string | null; is_active: boolean };
-type Props = { isAdmin: boolean; user: { id: string; email: string; fullName: string }; businesses: Business[]; setupError: string | null };
+type Business = { id: string; name: string; category: string | null; is_active: boolean };
+type Props = { isAdmin: boolean; email: string; businesses: Business[] };
 
-export default function DashboardClient({ isAdmin, user, businesses, setupError }: Props) {
+/** Where owners of several businesses choose one. Owners of a single business go straight to it. */
+export default function DashboardClient({ isAdmin, email, businesses }: Props) {
   const router = useRouter();
-  const supabase = createClient();
-  async function signOut() { await supabase.auth.signOut(); router.replace("/login"); router.refresh(); }
-  const displayName = user.fullName || user.email.split("@")[0];
-  const actionClass = "block w-full rounded-full border border-[#dce5d8] bg-white px-4 py-3 text-center text-sm font-semibold text-[#17221d] transition hover:border-[#a9c3a4] hover:bg-[#f3f8f0]";
-  return <main className="min-h-screen bg-[#f7f8f5] text-[#18221d]"><header className="border-b border-[#e5e9e2] bg-white/85 backdrop-blur"><div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5 lg:px-10"><Link href="/" className="flex items-center gap-2 text-lg font-bold tracking-[-0.7px] text-[#17221d]"><span className="grid h-8 w-8 place-items-center rounded-lg bg-[#d6edcf] text-[#456c4b]">✳</span> appointly</Link><div className="flex items-center gap-4 text-sm"><span className="hidden text-[#829087] sm:inline">{user.email}</span><button onClick={signOut} className="rounded-full border border-[#dfe6dc] bg-white px-4 py-2 font-semibold text-[#17221d] hover:bg-[#f0f5ed]">Sign out ↗</button></div></div></header><section className="mx-auto max-w-7xl px-6 py-10 lg:px-10"><div className="mb-10 flex flex-col justify-between gap-5 md:flex-row md:items-end"><div><p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-[#719075]">Workspace overview</p><h1 className="text-4xl font-semibold tracking-[-1.8px] text-[#17221d] md:text-5xl">Good to see you, {displayName}.</h1><p className="mt-3 max-w-xl text-sm leading-6 text-[#7d8b80]">Manage your businesses, connect your booking channels, and keep every appointment organized from one place.</p></div>{isAdmin && <Link href="/admin" className="rounded-full bg-[#17221d] px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#2b4035]">Admin ↗</Link>}</div>{setupError && <div className="mb-6 rounded-2xl border border-[#f1d9a6] bg-[#fff8e8] px-5 py-4 text-sm text-[#8a6524]">{setupError}</div>}<div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-semibold text-[#17221d]">Your businesses</h2><span className="rounded-full bg-[#e8f1e4] px-3 py-1 text-xs font-bold text-[#5c8060]">{businesses.length} total</span></div>{businesses.length === 0 ? <div className="rounded-3xl border border-dashed border-[#ccd9c8] bg-white px-6 py-16 text-center"><h3 className="text-xl font-semibold text-[#17221d]">No businesses yet</h3><p className="mt-3 text-sm text-[#66736a]">Email <a className="underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> and we will set yours up.</p></div> : <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">{businesses.map((business) => <article key={business.id} className="rounded-3xl border border-[#e2e9df] bg-white p-6"><div className="mb-8 flex items-start justify-between"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-[#e7f2e2] text-[#638765]">✳</div><span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] ${business.is_active ? "bg-[#edf6e9] text-[#315c39]" : "bg-[#fff3d9] text-[#7a5410]"}`}>{business.is_active ? "Active" : "Paused"}</span></div><h3 className="text-xl font-semibold text-[#17221d]">{business.name}</h3><p className="mt-1 text-sm text-[#8a978d]">{business.category || "Service business"}</p>{!business.is_active && <p className="mt-4 rounded-xl bg-[#fff3d9] px-4 py-3 text-sm text-[#7a5410]">Customers can&apos;t book right now. Contact us to turn bookings back on.</p>}<div className="mt-6 space-y-3 border-t border-[#edf0eb] pt-5 text-xs text-[#718076]"><p>🌐 {business.slug}</p><p>◷ {business.timezone}</p><p>◉ {business.whatsapp_number || business.phone || "No contact number yet"}</p></div><div className="mt-6 grid gap-2"><Link href={`/dashboard/business/${business.id}/settings`} className={actionClass}>Business settings ↗</Link><Link href={`/dashboard/business/${business.id}/booking`} className={actionClass}>Booking setup ↗</Link><Link href={`/dashboard/business/${business.id}/calendar`} className={`${actionClass} border-[#cfe1c9] bg-[#edf6e9] text-[#315c39]`}>Calendar ↗</Link><Link href={`/dashboard/business/${business.id}/appointments`} className={actionClass}>Appointments ↗</Link><Link href={`/dashboard/business/${business.id}/customers`} className={actionClass}>Customers ↗</Link><Link href={`/dashboard/business/${business.id}/notifications`} className={`${actionClass} border-[#cfe1c9] bg-[#edf6e9] text-[#315c39]`}>Email notifications ↗</Link><Link href={`/book/${business.slug}`} target="_blank" rel="noreferrer" className="block w-full rounded-full bg-[#17221d] px-4 py-3 text-center text-sm font-semibold text-white shadow-sm hover:bg-[#2b4035]">Preview booking page ↗</Link></div></article>)}</div>}</section></main>;
+
+  async function signOut() {
+    await createClient().auth.signOut();
+    router.replace("/login");
+    router.refresh();
+  }
+
+  return (
+    <main className="min-h-screen bg-[#f7f8f5] text-[#18221d]">
+      <header className="border-b border-[#e2e9df] bg-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4 lg:px-10">
+          <span className="flex items-center gap-2 text-lg font-bold tracking-[-0.7px]"><span className="grid h-8 w-8 place-items-center rounded-lg bg-[#d6edcf] text-[#315c39]">✳</span> appointly</span>
+          <div className="flex items-center gap-3">
+            <span className={`hidden text-sm sm:inline ${mutedText}`}>{email}</span>
+            {isAdmin && <Link href="/admin" className={primaryButton}>Admin</Link>}
+            <button type="button" onClick={signOut} className={secondaryButton}>Sign out</button>
+          </div>
+        </div>
+      </header>
+      <section className="mx-auto max-w-6xl px-6 py-10 lg:px-10">
+        <h1 className="mb-6 text-3xl font-semibold tracking-[-1px]">Your businesses</h1>
+        {businesses.length === 0 ? (
+          <EmptyState title="No businesses yet">Email <a className="underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> and we will set yours up.</EmptyState>
+        ) : (
+          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {businesses.map((business) => (
+              <Link key={business.id} href={`/dashboard/business/${business.id}`} className={`${cardClass} hover:border-[#8cac88]`}>
+                <span className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{business.name}</h2>{!business.is_active && <span className="rounded-full bg-[#fff3d9] px-3 py-1 text-xs font-bold text-[#6f4b0c]">Paused</span>}</span>
+                <span className={`mt-1 block text-sm ${mutedText}`}>{business.category || "Service business"}</span>
+                <span className="mt-6 block text-sm font-semibold text-[#315c39]">Open dashboard →</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+    </main>
+  );
 }

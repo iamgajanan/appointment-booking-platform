@@ -38,7 +38,7 @@ test("an admin adds a business and its owner sets a password and signs in", asyn
   await owner.goto("/login");
   await owner.goto(link);
   await choosePassword(owner, "meera-password");
-  await expect(owner).toHaveURL(/\/dashboard$/);
+  await expect(owner).toHaveURL(/\/dashboard\/business\/[^/]+$/);
   await expect(owner.getByRole("heading", { name: "Meera Dental" })).toBeVisible();
   await expect(owner.getByRole("heading", { name: BUSINESS.name })).toHaveCount(0);
   await owner.goto("/admin");
@@ -49,7 +49,7 @@ test("an admin adds a business and its owner sets a password and signs in", asyn
   await choosePassword(stranger, "another-password");
   await expect(stranger.getByText(/expired or was already used/)).toBeVisible();
   await signIn(stranger, { email: "meera@example.com", password: "meera-password" });
-  await expect(stranger).toHaveURL(/\/dashboard$/);
+  await expect(stranger).toHaveURL(/\/dashboard\/business\/[^/]+$/);
 });
 
 test("pausing a business closes its booking page until it is resumed", async ({ page }) => {
@@ -77,7 +77,7 @@ test("an owner who forgot their password gets back in", async ({ page, request }
   const [{ token, kind }] = await (await request.get(`${SUPABASE_URL}/test/links`)).json();
   await page.goto(`/reset-password#token=${token}&kind=${kind}`);
   await choosePassword(page, "a-new-password");
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/dashboard\/business\/[^/]+$/);
   await expect(page.getByRole("heading", { name: BUSINESS.name })).toBeVisible();
 });
 

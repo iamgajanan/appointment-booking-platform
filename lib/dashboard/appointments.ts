@@ -1,0 +1,34 @@
+import type { createClient } from "@/lib/supabase/server";
+
+type Client = Awaited<ReturnType<typeof createClient>>;
+export type OwnerAppointment = {
+  id: string;
+  service_id: string | null;
+  service_name: string;
+  customer_name: string;
+  customer_phone: string | null;
+  customer_email: string | null;
+  start_at: string;
+  end_at: string;
+  status: string;
+};
+
+/** The database returns at most 1,000 rows, so the newest come first and the oldest are the ones left out. */
+export async function loadAppointments(supabase: Client, businessId: string, from?: string): Promise<OwnerAppointment[]> {
+  let query = supabase
+    .from("appointments")
+    .select("id, service_id, customer_name, customer_phone, customer_email, start_at, end_at, status")
+    .eq("business_id", businessId)
+    .order("start_at", { ascending: false })
+    .limit(1000);
+  if (from) query = query.gte("start_at", from);
+
+  const [appointments, services] = await Promise.all([query, supabase.from("services").select("id, name").eq("business_id", businessId)]);
+  if (appointments.error || services.error) throw new Error("Unable to load appointments");
+
+  const names = new Map(services.data.map((service) => [service.id, service.name as string]));
+  return appointments.data.map((appointment) => ({
+    ...appointment,
+    service_name: names.get(appointment.service_id) ?? "General appointment",
+  }));
+}

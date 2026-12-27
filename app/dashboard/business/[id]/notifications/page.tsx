@@ -1,22 +1,15 @@
-import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { requireOwnedBusiness } from "@/lib/dashboard/business";
 import NotificationsClient from "./notifications-client";
-
-export const dynamic = "force-dynamic";
 
 export default async function NotificationsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const { data: business } = await supabase
-    .from("businesses")
-    .select("id, name")
-    .eq("id", id)
-    .eq("owner_id", user.id)
+  const { supabase, user } = await requireOwnedBusiness(id);
+  const { data, error } = await supabase
+    .from("business_notification_settings")
+    .select("email_booking_confirmation, email_status_updates, email_reminders, reminder_hours")
+    .eq("business_id", id)
     .maybeSingle();
+  if (error) throw new Error("Unable to load email settings");
 
-  if (!business) notFound();
-  return <NotificationsClient business={business} />;
+  return <NotificationsClient businessId={id} ownerEmail={user.email ?? ""} initialSettings={data} />;
 }

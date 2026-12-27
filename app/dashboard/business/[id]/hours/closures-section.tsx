@@ -1,10 +1,10 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import { cardClass, inputClass, mutedText, primaryButton } from "@/components/dashboard/ui";
 
 export type Closure = { id: string; starts_on: string; ends_on: string; reason: string | null };
 
-const inputClass = "rounded-xl border border-[#dfe7db] bg-[#fbfcfa] px-4 py-3 text-sm font-normal outline-none focus:border-[#91b18f]";
 const emptyForm = { startsOn: "", endsOn: "", reason: "" };
 
 function formatDate(date: string) {
@@ -48,16 +48,16 @@ export default function ClosuresSection({ businessId, initialClosures }: { busin
   }
 
   return (
-    <section aria-labelledby="closures-heading" className="mt-8 rounded-3xl border border-[#e2e9df] bg-white p-6 shadow-[0_20px_70px_rgba(50,75,55,0.05)]">
-      <h2 id="closures-heading" className="text-xl font-semibold">Holidays and days off</h2>
-      <p className="mt-1 text-sm text-[#8a978d]">Customers can&apos;t book these dates. They will see the reason if you add one.</p>
+    <section aria-labelledby="closures-heading" className={cardClass}>
+      <h2 id="closures-heading" className="text-lg font-semibold">Holidays and days off</h2>
+      <p className={`mt-1 text-sm ${mutedText}`}>Customers can&apos;t book these dates. They will see the reason if you add one.</p>
       {message && <p role="status" className="mt-4 rounded-2xl border border-[#cfe3c9] bg-[#eef8ea] px-5 py-4 text-sm text-[#4f7d54]">{message}</p>}
       {error && <p role="alert" className="mt-4 rounded-2xl border border-[#f1c8c8] bg-[#fff0f0] px-5 py-4 text-sm text-[#a53d3d]">{error}</p>}
       <form onSubmit={addClosure} className="mt-5 grid items-end gap-4 md:grid-cols-[1fr_1fr_2fr_auto]">
         <label className="grid gap-2 text-xs font-bold text-[#536358]">First day<input type="date" required value={form.startsOn} onChange={(event) => setForm({ ...form, startsOn: event.target.value })} className={inputClass} /></label>
         <label className="grid gap-2 text-xs font-bold text-[#536358]">Last day (optional)<input type="date" min={form.startsOn} value={form.endsOn} onChange={(event) => setForm({ ...form, endsOn: event.target.value })} className={inputClass} /></label>
         <label className="grid gap-2 text-xs font-bold text-[#536358]">Reason (optional)<input maxLength={120} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} placeholder="Diwali" className={inputClass} /></label>
-        <button disabled={saving} className="rounded-full bg-[#17221d] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Saving..." : "Add day off"}</button>
+        <button disabled={saving} className={primaryButton}>{saving ? "Saving..." : "Add day off"}</button>
       </form>
       {closures.length > 0 && <ul className="mt-6 grid gap-2">
         {closures.map((closure) => {

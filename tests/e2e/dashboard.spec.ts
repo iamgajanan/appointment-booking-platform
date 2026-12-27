@@ -1,0 +1,157 @@
+import { expect, test, type Page } from "@playwright/test";
+import { ADMIN, BUSINESS, indiaDate, indiaTime, OTHER_BUSINESS, OWNER, SERVICE } from "../support/fixtures.mjs";
+import { SUPABASE_URL } from "./urls";
+
+const base = `/dashboard/business/${BUSINESS.id}`;
+const SCREENS = ["", "/calendar", "/appointments", "/customers", "/services", "/hours", "/notifications", "/settings"];
+
+test.beforeEach(async ({ request }) => {
+  await request.post(`${SUPABASE_URL}/test/reset`);
+});
+
+async function signIn(page: Page, user = OWNER) {
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(user.email);
+  await page.getByLabel("Password", { exact: true }).fill(user.password);
+  await page.getByRole("button", { name: /log in/i }).click();
+  await page.waitForURL(/\/(dashboard\/business|admin)/);
+}
+
+async function book(page: Page, customerName: string, time: string, days = 3) {
+  const start = indiaTime(indiaDate(days), time);
+  const response = await page.request.post("/api/public/appointments", {
+    data: { slug: BUSINESS.slug, serviceId: SERVICE.id, customerName, customerPhone: "9876543210", startAt: start, endAt: new Date(Date.parse(start) + 30 * 60_000).toISOString() },
+  });
+  expect(response.status()).toBe(201);
+}
+
+test("the sidebar reaches every screen", async ({ page }) => {
+  await signIn(page);
+  await expect(page.getByRole("heading", { level: 1, name: BUSINESS.name })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Add a phone number/ })).toBeVisible();
+  const menu = page.getByRole("navigation", { name: "Business" });
+  for (const [link, heading] of [
+    ["Appointments", "Appointments"], ["Customers", "Customers"], ["Services", "Services"], ["Hours and holidays", "Hours and holidays"],
+    ["Email settings", "Email settings"], ["Business profile", "Business profile"], ["Calendar", "Your calendar."],
+  ]) {
+    await menu.getByRole("link", { name: link }).click();
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    await expect(menu.getByRole("link", { name: link })).toHaveAttribute("aria-current", "page");
+  }
+  // Old bookmarks.
+  await page.goto(`${base}/booking`);
+  await expect(page).toHaveURL(new RegExp(`${base}/services$`));
+});
+
+test("an owner cannot open someone else's business", async ({ page }) => {
+  await signIn(page);
+  for (const screen of SCREENS) {
+    await page.goto(`/dashboard/business/${OTHER_BUSINESS.id}${screen}`);
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    await expect(page.getByText(OTHER_BUSINESS.name)).toHaveCount(0);
+  }
+});
+
+test("an owner with several businesses chooses and switches between them", async ({ page, browser }) => {
+  const admin = await (await browser.newContext()).newPage();
+  await signIn(admin, ADMIN);
+  const response = await admin.request.post("/api/admin/businesses", { data: { name: "Second Clinic", ownerName: "Owner", ownerEmail: OWNER.email } });
+  expect(response.status()).toBe(201);
+
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(OWNER.email);
+  await page.getByLabel("Password", { exact: true }).fill(OWNER.password);
+  await page.getByRole("button", { name: /log in/i }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.getByRole("link", { name: /Asha Dental/ }).click();
+  await page.getByRole("navigation", { name: "Business" }).getByRole("link", { name: "Services" }).click();
+  await expect(page.getByRole("heading", { name: SERVICE.name })).toBeVisible();
+  await page.getByRole("combobox", { name: "Business" }).selectOption({ label: "Second Clinic" });
+  // Same screen, other business.
+  await expect(page).toHaveURL(/\/services$/);
+  await expect(page.getByText("No services yet")).toBeVisible();
+});
+
+test("an owner adds, edits and hides a service that customers see", async ({ page }) => {
+  await signIn(page);
+  await page.goto(`${base}/services`);
+  await page.getByRole("button", { name: "+ Add service" }).click();
+  await page.getByLabel("Service name").fill("Cleaning");
+  await page.getByLabel("Price (₹)").fill("800");
+  await page.getByRole("button", { name: "Save service" }).click();
+  const card = page.locator("article", { has: page.getByRole("heading", { name: "Cleaning" }) });
+  await card.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Price (₹)").fill("950");
+  await page.getByRole("button", { name: "Save service" }).click();
+  await expect(card.getByText("₹950")).toBeVisible();
+
+  const customer = await page.context().newPage();
+  await customer.goto(`/book/${BUSINESS.slug}`);
+  await expect(customer.getByLabel("Choose service")).toContainText("Cleaning · ₹950");
+  await card.getByRole("button", { name: "Hide" }).click();
+  await expect(card.getByText("Hidden")).toBeVisible();
+  await customer.reload();
+  await expect(customer.getByLabel("Choose service")).not.toContainText("Cleaning");
+});
+
+test.describe("an owner whose phone is in another timezone", () => {
+  test.use({ timezoneId: "America/New_York" });
+
+  test("sees and moves appointments in the business's own time", async ({ page }) => {
+    await book(page, "Asha Rao", "10:00");
+    await signIn(page);
+    await expect(page.getByText("Asha Rao")).toBeVisible();
+    await page.goto(`${base}/appointments`);
+    const card = page.locator("article", { has: page.getByRole("heading", { name: "Asha Rao" }) });
+    await expect(card.getByText(/10:00\sam/i)).toBeVisible();
+    await expect(card.getByRole("button", { name: "Mark completed" })).toHaveCount(0);
+
+    await card.getByRole("button", { name: "Reschedule" }).click();
+    await expect(page.getByLabel("New time")).toHaveValue("10:00");
+    await page.getByLabel("New time").fill("15:00");
+    await page.getByRole("button", { name: "Save time" }).click();
+    await expect(page.getByRole("status")).toContainText(/moved to .*3:00\spm/i);
+    await page.reload();
+    await expect(card.getByText(/3:00\spm – 3:30\spm/i)).toBeVisible();
+
+    page.on("dialog", (dialog) => dialog.accept());
+    await card.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText("No appointments here")).toBeVisible();
+    await page.getByRole("button", { name: "Cancelled" }).click();
+    await expect(card).toBeVisible();
+
+    await page.goto(`${base}/customers`);
+    await page.getByRole("link", { name: "View history" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Asha Rao" })).toBeVisible();
+  });
+});
+
+test("every screen fits a phone, opens from the menu, and has no script errors", async ({ page }) => {
+  const problems: string[] = [];
+  page.on("console", (message) => { if (/content security policy|hydrat/i.test(message.text())) problems.push(message.text()); });
+  page.on("pageerror", (error) => problems.push(error.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await book(page, "Asha Rao with a rather long customer name", "10:00");
+  await signIn(page);
+  await expect(page.getByRole("navigation", { name: "Business" })).toBeHidden();
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("navigation", { name: "Business" }).getByRole("link", { name: "Services" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Services" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Business" })).toBeHidden();
+
+  for (const screen of SCREENS) {
+    await page.goto(`${base}${screen}`, { waitUntil: "networkidle" });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), screen).toBeLessThanOrEqual(390);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/phone${screen.replace("/", "-")}.png`, fullPage: true });
+  }
+  if (process.env.SHOTS) {
+    await page.getByRole("button", { name: "Open menu" }).click();
+    await page.screenshot({ path: `${process.env.SHOTS}/phone-menu.png` });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (const screen of SCREENS) {
+      await page.goto(`${base}${screen}`, { waitUntil: "networkidle" });
+      await page.screenshot({ path: `${process.env.SHOTS}/desktop${screen.replace("/", "-")}.png` });
+    }
+  }
+  expect(problems).toEqual([]);
+});
