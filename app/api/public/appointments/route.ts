@@ -1,24 +1,13 @@
 import { NextResponse } from "next/server";
+import { isValidEmail, isValidPhone, MAX_NAME_LENGTH } from "@/lib/booking/customer";
 import { getManagePath, getManageUrl } from "@/lib/booking/manage-link";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendAppointmentEmail, sendOwnerChangeEmail } from "@/lib/notifications/email";
 
-const MAX_NAME_LENGTH = 120;
-const MAX_PHONE_LENGTH = 32;
-const MAX_EMAIL_LENGTH = 254;
-
 function isValidDate(value: unknown): value is string {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
-}
-
-function isValidEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-}
-
-function isValidPhone(value: string): boolean {
-  return /^[+()\-\s\d.]+$/.test(value);
 }
 
 export async function POST(request: Request) {
@@ -51,14 +40,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid booking details" }, { status: 400 });
     }
 
-    if (
-      normalizedPhone.length > MAX_PHONE_LENGTH ||
-      (normalizedPhone.length > 0 && !isValidPhone(normalizedPhone))
-    ) {
+    if (normalizedPhone && !isValidPhone(normalizedPhone)) {
       return NextResponse.json({ error: "Invalid phone number" }, { status: 400 });
     }
 
-    if (normalizedEmail.length > MAX_EMAIL_LENGTH || (normalizedEmail && !isValidEmail(normalizedEmail))) {
+    if (normalizedEmail && !isValidEmail(normalizedEmail)) {
       return NextResponse.json({ error: "Invalid email address" }, { status: 400 });
     }
 
@@ -135,7 +121,7 @@ export async function POST(request: Request) {
       .single();
 
     if (error) {
-      if (error.code === "23P01" || /overlap|outside business hours|closed on this date|duration|future|booking window/i.test(error.message)) {
+      if (error.code === "23P01" || /overlap|outside business hours|closed on this date|time is blocked|duration|future|booking window/i.test(error.message)) {
         return NextResponse.json({ error: "This appointment is not available for the selected time" }, { status: 409 });
       }
       if (/service is not available|business is not accepting/i.test(error.message)) {

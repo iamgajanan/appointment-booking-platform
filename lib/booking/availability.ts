@@ -42,6 +42,12 @@ function wallClock(instant: number, timezone: string) {
   return Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
 }
 
+/** An instant as the business's own date and minute of the day. */
+export function toLocal(value: string | number, timezone: string) {
+  const local = new Date(wallClock(new Date(value).getTime(), timezone));
+  return { date: local.toISOString().slice(0, 10), minutes: local.getUTCHours() * 60 + local.getUTCMinutes() };
+}
+
 /** Today's date (YYYY-MM-DD) in the given timezone. */
 export function todayIn(timezone: string, now = Date.now()) {
   return new Date(wallClock(now, timezone)).toISOString().slice(0, 10);

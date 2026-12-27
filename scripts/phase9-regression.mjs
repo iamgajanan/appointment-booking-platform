@@ -23,6 +23,7 @@ async function exists(path) {
 const publicBooking = await read("app/api/public/appointments/route.ts");
 const businessAppointments = await read("app/api/businesses/[id]/appointments/route.ts");
 const appointmentLifecycle = await read("app/api/businesses/[id]/appointments/[appointmentId]/route.ts");
+const ownerErrors = await read("lib/booking/owner-errors.ts");
 const reminderCron = await read("app/api/cron/appointment-reminders/route.ts");
 const notificationMigration = await read("supabase/migrations/202609240004_notification_reliability.sql");
 
@@ -47,7 +48,7 @@ check("9C protects cron with a secret", /authorization === `Bearer \${expected}`
 // Phase 9D: Conflict, duration, working-hours, and booking-window enforcement.
 check("9D checks public booking conflicts", /\.lt\("start_at", end\.toISOString\(\)\)/.test(publicBooking) && /\.gt\("end_at", start\.toISOString\(\)\)/.test(publicBooking), "Public booking must check overlapping appointments.");
 check("9D checks rescheduling conflicts", /This time overlaps another appointment/.test(appointmentLifecycle), "Rescheduling must reject overlapping appointments.");
-check("9D maps database scheduling constraints", /outside business hours|duration does not match|booking window/.test(appointmentLifecycle), "Database scheduling constraint errors must be mapped to safe API responses.");
+check("9D maps database scheduling constraints", /describeBookingProblem\(error\.message/.test(appointmentLifecycle) && ["outside business hours", "duration does not match", "booking window"].every((rule) => ownerErrors.includes(rule)), "Database scheduling constraint errors must be mapped to safe API responses.");
 check("9D uses active appointment statuses for reminders", /\.in\("status", \["pending", "confirmed"\]\)/.test(reminderCron), "Reminder selection must exclude cancelled and completed appointments.");
 
 // Phase 9E: Notification and cron idempotency.

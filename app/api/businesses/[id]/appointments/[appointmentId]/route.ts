@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { describeBookingProblem } from "@/lib/booking/owner-errors";
 import { getManageUrl } from "@/lib/booking/manage-link";
 import { resetReminder } from "@/lib/booking/managed-appointment";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -10,16 +11,6 @@ const reschedulableStatuses = new Set(["pending", "confirmed"]);
 
 function isValidDate(value: string) {
   return !Number.isNaN(new Date(value).getTime());
-}
-
-function getDatabaseErrorMessage(message: string) {
-  if (message.includes("Appointments must be scheduled in the future")) return "Appointments must be scheduled in the future";
-  if (message.includes("outside business hours")) return "The selected time is outside business hours";
-  if (message.includes("closed on this date")) return "The business is closed on that date";
-  if (message.includes("duration does not match")) return "The selected time must match the service duration";
-  if (message.includes("booking window")) return "The selected time is outside the allowed booking window";
-  if (message.includes("appointments_no_overlapping_active") || message.includes("conflicting key value")) return "This time overlaps another appointment";
-  return "Unable to update appointment";
 }
 
 export async function PATCH(
@@ -41,6 +32,7 @@ export async function PATCH(
   const status = body.status === undefined ? undefined : String(body.status);
   const startAt = body.start_at === undefined ? undefined : String(body.start_at);
   const endAt = body.end_at === undefined ? undefined : String(body.end_at);
+  const override = body.override === true;
   const isRescheduling = startAt !== undefined || endAt !== undefined;
 
   if (status !== undefined && !allowedStatuses.has(status)) return NextResponse.json({ error: "Invalid appointment status" }, { status: 400 });
@@ -52,22 +44,23 @@ export async function PATCH(
     const startTimestamp = new Date(startAt).getTime();
     const endTimestamp = new Date(endAt).getTime();
     if (startTimestamp >= endTimestamp) return NextResponse.json({ error: "End time must be after start time" }, { status: 400 });
-    if (startTimestamp <= Date.now()) return NextResponse.json({ error: "Appointments must be scheduled in the future" }, { status: 400 });
+    if (startTimestamp <= Date.now() && !override) return NextResponse.json({ error: "Appointments must be scheduled in the future", canOverride: true }, { status: 400 });
 
     const { data: conflict } = await supabase.from("appointments").select("id").eq("business_id", id).neq("id", appointmentId).neq("status", "cancelled").lt("start_at", new Date(endTimestamp).toISOString()).gt("end_at", new Date(startTimestamp).toISOString()).limit(1).maybeSingle();
     if (conflict) return NextResponse.json({ error: "This time overlaps another appointment" }, { status: 409 });
   }
 
-  const updates: Record<string, string> = {};
+  const updates: Record<string, string | boolean> = {};
   if (status !== undefined) updates.status = status;
   if (startAt && endAt) {
     updates.start_at = new Date(startAt).toISOString();
     updates.end_at = new Date(endAt).toISOString();
+    updates.overrides_rules = override;
   }
   if (!Object.keys(updates).length) return NextResponse.json({ error: "No changes provided" }, { status: 400 });
 
   const { data: appointment, error } = await supabase.from("appointments").update(updates).eq("id", appointmentId).eq("business_id", id).select("id, customer_name, customer_email, start_at, end_at, service_id, status").single();
-  if (error) return NextResponse.json({ error: getDatabaseErrorMessage(error.message) }, { status: 400 });
+  if (error) return NextResponse.json(describeBookingProblem(error.message, "Unable to update appointment"), { status: 400 });
 
   if (isRescheduling) await resetReminder(createAdminClient(), { id: appointment.id, business_id: id, start_at: appointment.start_at });
 

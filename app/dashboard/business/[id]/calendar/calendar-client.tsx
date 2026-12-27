@@ -1,31 +1,173 @@
 "use client";
 
-import Link from "next/link";
-import { useMemo, useState } from "react";
+import { CaretLeft, CaretRight, Plus } from "@phosphor-icons/react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Shimmer } from "@/components/dashboard/skeleton";
+import { failure, Notice, type NoticeState, primaryButton, sendJson } from "@/components/dashboard/ui";
+import { dayOfWeek, toLocal, todayIn } from "@/lib/booking/availability";
+import { addDays, addMonths, formatDay, spanOnDate, weekOf } from "@/lib/calendar/dates";
+import { type View, VIEWS } from "@/lib/calendar/views";
+import type { OwnerAppointment } from "@/lib/dashboard/appointments";
+import type { CalendarMonth, TimeBlock } from "@/lib/dashboard/calendar";
+import DetailsDialog from "./details-dialog";
+import EntryDialog from "./entry-dialog";
+import MonthGrid from "./month-grid";
+import TimeGrid from "./time-grid";
 
-type Appointment = { id: string; service_name: string; customer_name: string; customer_phone: string | null; customer_email: string | null; start_at: string; end_at: string; status: string };
-type Props = { business: { id: string; name: string; timezone: string }; initialAppointments: Appointment[] };
+export type Service = { id: string; name: string; duration_minutes: number };
+type Hour = { day_of_week: number; start_time: string; end_time: string };
+type Closure = { id: string; starts_on: string; ends_on: string; reason: string | null };
+type Range = { from: number; to: number };
+/** One day, ready to draw. Times are minutes of the business's day. */
+export type CalendarDay = {
+  date: string;
+  closed: string | null;
+  open: Range[];
+  appointments: (Range & { item: OwnerAppointment })[];
+  blocks: (Range & { item: TimeBlock })[];
+};
+export type Selected = { appointment: OwnerAppointment } | { block: TimeBlock };
 
-const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const monthFormatter = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" });
-const timeFormatter = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" });
+type Props = {
+  businessId: string;
+  timezone: string;
+  initialNow: number;
+  initialView: View;
+  initialDate: string;
+  initialMonth: CalendarMonth;
+  hours: Hour[];
+  closures: Closure[];
+  services: Service[];
+};
 
-function keyForDate(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
-function startOfMonth(date: Date) { return new Date(date.getFullYear(), date.getMonth(), 1); }
-function buildCalendarDays(month: Date) { const first = startOfMonth(month); const mondayIndex = (first.getDay() + 6) % 7; const gridStart = new Date(first); gridStart.setDate(first.getDate() - mondayIndex); return Array.from({ length: 42 }, (_, index) => { const date = new Date(gridStart); date.setDate(gridStart.getDate() + index); return date; }); }
-function statusClass(status: string) { if (status === "cancelled") return "border-[#f2d0d0] bg-[#fff1f1] text-[#a35b5b]"; if (status === "completed") return "border-[#d7e8d0] bg-[#eef8e9] text-[#5d805f]"; return "border-[#d8e5f3] bg-[#edf5ff] text-[#53779b]"; }
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+const iconButton = "grid h-11 w-11 place-items-center rounded-full border border-[#d5dfd0] bg-white hover:bg-[#f3f8f0]";
 
-export default function CalendarClient({ business, initialAppointments }: Props) {
-  const today = new Date();
-  const [month, setMonth] = useState(() => startOfMonth(today));
-  const [selectedDate, setSelectedDate] = useState(() => keyForDate(today));
-  const [view, setView] = useState<"month" | "agenda">("month");
-  const days = useMemo(() => buildCalendarDays(month), [month]);
-  const appointmentsByDate = useMemo(() => { const grouped = new Map<string, Appointment[]>(); initialAppointments.forEach((appointment) => { const key = keyForDate(new Date(appointment.start_at)); grouped.set(key, [...(grouped.get(key) ?? []), appointment]); }); return grouped; }, [initialAppointments]);
-  const selectedAppointments = appointmentsByDate.get(selectedDate) ?? [];
-  const monthAppointments = initialAppointments.filter((appointment) => { const date = new Date(appointment.start_at); return date.getFullYear() === month.getFullYear() && date.getMonth() === month.getMonth(); });
-  function moveMonth(amount: number) { setMonth((current) => new Date(current.getFullYear(), current.getMonth() + amount, 1)); }
-  function selectDate(date: Date) { setSelectedDate(keyForDate(date)); if (date.getMonth() !== month.getMonth() || date.getFullYear() !== month.getFullYear()) setMonth(startOfMonth(date)); }
+export default function CalendarClient({ businessId, timezone, initialNow, initialView, initialDate, initialMonth, hours, closures, services }: Props) {
+  const [view, setView] = useState(initialView);
+  const [date, setDate] = useState(initialDate);
+  const [now, setNow] = useState(initialNow);
+  const [months, setMonths] = useState<Record<string, CalendarMonth>>({ [initialMonth.month]: initialMonth });
+  const [adding, setAdding] = useState<{ date: string; minutes: number } | null>(null);
+  const [selected, setSelected] = useState<Selected | null>(null);
+  const [notice, setNotice] = useState<NoticeState>(null);
 
-  return <><div className="mb-8 flex flex-col justify-between gap-5 lg:flex-row lg:items-end"><div><p className="mb-2 text-[11px] font-bold uppercase tracking-[0.24em] text-[#719075]">Schedule overview</p><h1 className="text-3xl font-semibold tracking-[-1.5px] text-[#17221d] sm:text-4xl">Your calendar<span className="text-[#9bb89a]">.</span></h1><p className="mt-2 text-sm text-[#7d8b80]">{business.name} · {business.timezone}</p></div><div className="flex w-full items-center gap-2 rounded-full border border-[#dfe8da] bg-white p-1 sm:w-fit"><button onClick={() => setView("month")} className={`flex-1 rounded-full px-4 py-2 text-xs font-bold ${view === "month" ? "bg-[#17221d] text-white" : "text-[#718076]"}`}>Month</button><button onClick={() => setView("agenda")} className={`flex-1 rounded-full px-4 py-2 text-xs font-bold ${view === "agenda" ? "bg-[#17221d] text-white" : "text-[#718076]"}`}>Agenda</button></div></div><div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]"><section className="overflow-hidden rounded-[28px] border border-[#e0e8dc] bg-white shadow-[0_20px_70px_rgba(50,75,55,0.05)]"><div className="flex flex-col justify-between gap-4 border-b border-[#edf1e9] px-5 py-5 sm:flex-row sm:items-center sm:px-7"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-[#93a294]">{month.getFullYear()}</p><h2 className="mt-1 text-2xl font-semibold tracking-[-0.8px] text-[#17221d]">{monthFormatter.format(month)}</h2></div><div className="flex items-center justify-between gap-2 sm:justify-end"><button onClick={() => { setMonth(startOfMonth(today)); setSelectedDate(keyForDate(today)); }} className="rounded-full border border-[#dce5d8] bg-white px-3 py-2 text-xs font-bold text-[#617662]">Today</button><button onClick={() => moveMonth(-1)} aria-label="Previous month" className="grid h-9 w-9 place-items-center rounded-full border border-[#dce5d8] bg-white text-[#617662]">←</button><button onClick={() => moveMonth(1)} aria-label="Next month" className="grid h-9 w-9 place-items-center rounded-full border border-[#dce5d8] bg-white text-[#617662]">→</button></div></div>{view === "month" ? <div className="p-3 sm:p-5"><div className="grid grid-cols-7 border-b border-[#edf1e9] pb-3">{weekdays.map((day) => <div key={day} className="text-center text-[10px] font-bold uppercase tracking-[0.12em] text-[#9aa79b] sm:text-xs">{day}</div>)}</div><div className="mt-2 grid grid-cols-7 gap-1 sm:gap-2">{days.map((date) => { const key = keyForDate(date); const isCurrentMonth = date.getMonth() === month.getMonth(); const isSelected = key === selectedDate; const isToday = key === keyForDate(today); const dayAppointments = appointmentsByDate.get(key) ?? []; return <button key={key} onClick={() => selectDate(date)} className={`relative min-h-[68px] rounded-xl border p-1.5 text-left transition sm:min-h-[92px] sm:rounded-2xl sm:p-2.5 ${isSelected ? "border-[#8cac88] bg-[#edf6e9] shadow-[inset_0_0_0_1px_#8cac88]" : "border-transparent hover:border-[#dce8d7] hover:bg-[#fafcf8]"} ${!isCurrentMonth ? "opacity-35" : ""}`}><span className={`grid h-6 w-6 place-items-center rounded-full text-xs font-semibold sm:h-7 sm:w-7 ${isToday ? "bg-[#17221d] text-white" : isSelected ? "text-[#4f7851]" : "text-[#536358]"}`}>{date.getDate()}</span>{dayAppointments.length > 0 && <div className="mt-2 flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#80a77a]"/><span className="hidden text-[10px] font-bold text-[#719075] sm:inline">{dayAppointments.length} {dayAppointments.length === 1 ? "booking" : "bookings"}</span><span className="text-[10px] font-bold text-[#719075] sm:hidden">{dayAppointments.length}</span></div>}</button>; })}</div></div> : <div className="space-y-3 p-5 sm:p-7">{monthAppointments.length === 0 ? <p className="py-10 text-center text-sm text-[#8a978d]">No appointments this month.</p> : monthAppointments.map((appointment) => <button key={appointment.id} onClick={() => selectDate(new Date(appointment.start_at))} className="flex w-full items-center justify-between rounded-2xl border border-[#e5ece1] bg-white p-4 text-left text-[#17221d] hover:bg-[#f8fbf6]"><div><p className="text-sm font-semibold">{appointment.customer_name}</p><p className="mt-1 text-xs text-[#8a978d]">{new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(new Date(appointment.start_at))}</p></div><span className="text-xs font-semibold text-[#617662]">{timeFormatter.format(new Date(appointment.start_at))}</span></button>)}</div>}</section><aside className="rounded-[28px] border border-[#e0e8dc] bg-[#17221d] p-5 text-white shadow-[0_20px_70px_rgba(23,34,29,0.12)] sm:p-7"><div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#a4c59c]">Selected day</p><h2 className="mt-2 text-2xl font-semibold tracking-[-0.8px] text-white">{new Intl.DateTimeFormat("en-IN", { weekday: "long" }).format(new Date(`${selectedDate}T12:00:00`))}</h2><p className="mt-1 text-sm text-[#aebbb0]">{new Intl.DateTimeFormat("en-IN", { dateStyle: "long" }).format(new Date(`${selectedDate}T12:00:00`))}</p></div><span className="rounded-full bg-white/10 px-3 py-1 text-[10px] font-bold text-[#c5d9bf]">{selectedAppointments.length} total</span></div><div className="my-6 h-px bg-white/10"/>{selectedAppointments.length === 0 ? <div className="rounded-2xl border border-dashed border-white/15 px-4 py-10 text-center"><p className="text-sm font-semibold text-[#d5e2d1]">A quiet day</p><p className="mt-2 text-xs leading-5 text-[#91a296]">No bookings scheduled. Enjoy the breathing room.</p></div> : <div className="space-y-3">{selectedAppointments.map((appointment) => <div key={appointment.id} className="rounded-2xl border border-white/10 bg-white/[0.06] p-4"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-semibold text-white">{appointment.customer_name}</p><p className="mt-1 text-xs text-[#aebbb0]">{appointment.service_name}</p></div><span className="rounded-full bg-white/10 px-2 py-1 text-[10px] font-bold text-[#c5d9bf]">{timeFormatter.format(new Date(appointment.start_at))}</span></div><p className="mt-3 text-xs text-[#91a296]">Until {timeFormatter.format(new Date(appointment.end_at))}</p><span className={`mt-3 inline-flex rounded-full border px-2 py-1 text-[10px] font-bold capitalize ${statusClass(appointment.status)}`}>{appointment.status}</span></div>)}</div>}<Link href={`/dashboard/business/${business.id}/appointments`} className="mt-6 block w-full rounded-full bg-white px-4 py-3 text-center text-xs font-bold !text-[#17221d] shadow-sm hover:bg-[#edf6e9]">Manage all appointments ↗</Link></aside></div></>;
+  const month = date.slice(0, 7);
+  const data = months[month];
+  const today = todayIn(timezone, now);
+
+  async function load(wanted: string, replaceAll: boolean) {
+    try {
+      const result: CalendarMonth = await sendJson(`/api/businesses/${businessId}/calendar?month=${wanted}`, "GET");
+      setMonths((current) => (replaceAll ? { [wanted]: result } : { ...current, [wanted]: result }));
+    } catch (error) {
+      setNotice(failure(error));
+    }
+  }
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  /** Keeps the address in step, so refreshing or going back shows the same days. */
+  function show(nextView: View, nextDate: string) {
+    setView(nextView);
+    setDate(nextDate);
+    setNotice(null);
+    const nextMonth = nextDate.slice(0, 7);
+    if (!months[nextMonth]) void load(nextMonth, false);
+    window.history.replaceState(null, "", `?view=${nextView}&date=${nextDate}`);
+  }
+
+  function step(direction: 1 | -1) {
+    show(view, view === "month" ? addMonths(date, direction) : addDays(date, direction * (view === "week" ? 7 : 1)));
+  }
+
+  function changed(text: string) {
+    setAdding(null);
+    setSelected(null);
+    setNotice({ text, failed: false });
+    // Other months may have changed too, for example after a move.
+    void load(month, true);
+  }
+
+  const describeDay = useCallback((day: string): CalendarDay => {
+    const closure = closures.find((item) => item.starts_on <= day && item.ends_on >= day);
+    const open = hours.filter((hour) => hour.day_of_week === dayOfWeek(day)).map((hour) => ({ from: minutesOf(hour.start_time), to: minutesOf(hour.end_time) }));
+    const place = <Item extends { start_at: string; end_at: string }>(items: Item[]) => items.flatMap((item) => {
+      const span = spanOnDate(item, day, timezone);
+      return span ? [{ ...span, item }] : [];
+    });
+    return {
+      date: day,
+      closed: closure ? closure.reason || "Day off" : open.length === 0 ? "Closed" : null,
+      open: closure ? [] : open,
+      appointments: place(data?.appointments ?? []).sort((a, b) => a.from - b.from),
+      blocks: place(data?.blocks ?? []),
+    };
+  }, [closures, data, hours, timezone]);
+
+  const week = useMemo(() => weekOf(date).map(describeDay), [date, describeDay]);
+  const title = view === "month" ? formatDay(date, { month: "long", year: "numeric" })
+    : view === "day" ? formatDay(date, { weekday: "long", day: "numeric", month: "long" })
+      : `${formatDay(week[0].date, { day: "numeric", month: "short" })} – ${formatDay(week[6].date, { day: "numeric", month: "short", year: "numeric" })}`;
+
+  function addFromToolbar() {
+    // The next half hour today, or opening time on another day.
+    const nextHalfHour = Math.min(23.5 * 60, Math.ceil(toLocal(now, timezone).minutes / 30) * 30);
+    setAdding({ date, minutes: date === today ? nextHalfHour : describeDay(date).open[0]?.from ?? 10 * 60 });
+  }
+
+  return (
+    <>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-[-0.8px] sm:text-3xl">{title}</h1>
+        <button type="button" onClick={addFromToolbar} className={`${primaryButton} flex items-center gap-2`}><Plus aria-hidden weight="bold" /> Add</button>
+      </div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button type="button" aria-label={`Previous ${view}`} onClick={() => step(-1)} className={iconButton}><CaretLeft aria-hidden /></button>
+          <button type="button" aria-label={`Next ${view}`} onClick={() => step(1)} className={iconButton}><CaretRight aria-hidden /></button>
+          <button type="button" onClick={() => show(view, today)} className="h-11 rounded-full border border-[#d5dfd0] bg-white px-4 text-sm font-semibold hover:bg-[#f3f8f0]">Today</button>
+        </div>
+        <div role="group" aria-label="View" className="flex rounded-full border border-[#d5dfd0] bg-white p-1">
+          {(Object.keys(VIEWS) as View[]).map((key) => (
+            <button key={key} type="button" aria-pressed={view === key} onClick={() => show(key, date)} className={`rounded-full px-3.5 py-2 text-sm font-semibold transition-colors ${view === key ? "bg-[#17221d] text-white" : "text-[#4a5a4f]"}`}>{VIEWS[key]}</button>
+          ))}
+        </div>
+      </div>
+      <Notice notice={notice} />
+
+      {view === "day" && (
+        <div className="mb-4 grid grid-cols-7 gap-1 sm:gap-2">
+          {week.map((day) => (
+            <button key={day.date} type="button" aria-pressed={day.date === date} aria-label={`${formatDay(day.date, { weekday: "long", day: "numeric", month: "long" })}, ${day.appointments.length} booked`} onClick={() => show("day", day.date)} className={`grid justify-items-center gap-1 rounded-2xl py-2 text-xs transition-colors ${day.date === date ? "bg-[#17221d] text-white" : `border border-[#e2e9df] ${day.closed ? "bg-[#eef0ec] text-[#5f6d63]" : "bg-white"}`}`}>
+              <span>{formatDay(day.date, { weekday: "short" })}</span>
+              <span className={`text-base font-semibold ${day.date === today && day.date !== date ? "text-[#2c7a3f]" : ""}`}>{Number(day.date.slice(8))}</span>
+              <span className={`h-1.5 w-1.5 rounded-full ${day.appointments.length ? "bg-[#5b9bd8]" : "bg-transparent"}`} />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {!data && notice?.failed ? <button type="button" onClick={() => show(view, date)} className={primaryButton}>Try again</button> : !data ? <div role="status" aria-label="Loading"><Shimmer className="h-[60vh] w-full !rounded-3xl" /></div> : (
+        <div key={`${view}-${view === "month" ? month : view === "week" ? week[0].date : date}`} className="page-enter">
+          {view === "month"
+            ? <MonthGrid date={date} today={today} describeDay={describeDay} onChoose={(day) => show("day", day)} />
+            : <TimeGrid days={view === "day" ? [describeDay(date)] : week} chosen={date} today={today} nowMinutes={toLocal(now, timezone).minutes} onAdd={(day, minutes) => setAdding({ date: day, minutes })} onSelect={setSelected} onChooseDay={(day) => show("day", day)} />}
+        </div>
+      )}
+
+      <p className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-[#5f6d63]">
+        {[["bg-[#d9e9fa]", "Booked"], ["bg-[#d8ebd0]", "Completed"], ["blocked", "Blocked by you"], ["bg-[#e6e9e3]", "Closed"], ["border border-[#d5dfd0] bg-white", "Free, tap to add"]].map(([color, label]) => (
+          <span key={label} className="flex items-center gap-2"><span aria-hidden className={`h-3 w-3 rounded ${color}`} />{label}</span>
+        ))}
+        <span>Times are in {timezone}.</span>
+      </p>
+
+      {adding && <EntryDialog businessId={businessId} timezone={timezone} services={services} start={adding} onSaved={changed} onClose={() => setAdding(null)} />}
+      {selected && <DetailsDialog businessId={businessId} timezone={timezone} now={now} selected={selected} onChanged={changed} onClose={() => setSelected(null)} />}
+    </>
+  );
 }
