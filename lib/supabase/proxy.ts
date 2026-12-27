@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 /** Everything here needs a signed-in user. Pages and routes also check for themselves. */
-const PROTECTED_PREFIXES = ["/dashboard", "/api/businesses"];
+const PROTECTED_PREFIXES = ["/dashboard", "/admin", "/api/businesses", "/api/admin"];
 
 export function isProtectedPath(pathname: string) {
   return PROTECTED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));

@@ -36,7 +36,7 @@ function shortTime(value: string, timezone: string) {
   return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: timezone }).format(new Date(value));
 }
 
-function escapeHtml(value: string) {
+export function escapeHtml(value: string) {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -45,7 +45,7 @@ function escapeHtml(value: string) {
     .replaceAll("'", "&#39;");
 }
 
-async function deliver(to: string | null | undefined, subject: string, content: string) {
+export async function deliverEmail(to: string | null | undefined, subject: string, content: string) {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.RESEND_FROM_EMAIL;
 
@@ -101,7 +101,7 @@ export async function sendAppointmentEmail(input: AppointmentEmailInput) {
       <p>Anyone with this link can change your appointment, so don't forward it.</p>`
     : "";
 
-  return deliver(input.customerEmail, subject, `
+  return deliverEmail(input.customerEmail, subject, `
       <p>Hi ${customerName},</p>
       <p>${intro}</p>
       <p><strong>Service:</strong> ${serviceName}<br/>
@@ -127,7 +127,7 @@ export async function sendOwnerChangeEmail(input: OwnerEmailInput) {
       <strong>Email:</strong> ${escapeHtml(input.customerEmail || "Not given")}</p>`
     : "";
 
-  return deliver(input.ownerEmail, subject, `
+  return deliverEmail(input.ownerEmail, subject, `
       <p><strong>${escapeHtml(input.customerName)}</strong> ${intro}</p>
       <p><strong>Service:</strong> ${escapeHtml(input.serviceName || "Appointment")}<br/>
       ${times}</p>

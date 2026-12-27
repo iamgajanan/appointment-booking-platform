@@ -5,12 +5,15 @@ type Policy = { name: string; limit: number; windowSeconds: number };
 type Result = { allowed: boolean; limit: number; remaining: number; retryAfterSeconds: number };
 
 /**
- * Limits are per IP address. Mobile carriers put many customers behind one
+ * Limits are per IP address unless noted. Mobile carriers put many customers behind one
  * address, so these stop scripted abuse without blocking a busy network.
  */
 export const RATE_LIMITS = {
   publicBooking: { name: "public-booking", limit: 20, windowSeconds: 600 },
   manageBooking: { name: "manage-booking", limit: 30, windowSeconds: 600 },
+  passwordReset: { name: "password-reset", limit: 10, windowSeconds: 600 },
+  /** Counted per email address, so nobody's inbox can be flooded. */
+  passwordResetPerEmail: { name: "password-reset-email", limit: 3, windowSeconds: 3600 },
   publicAvailability: { name: "public-availability", limit: 120, windowSeconds: 60 },
 } satisfies Record<string, Policy>;
 
@@ -75,10 +78,11 @@ async function hitRedis(config: { url: string; token: string }, key: string, win
   return { count, ttlMs };
 }
 
-export async function checkRateLimit(request: Request, policy: Policy): Promise<Result> {
+/** Counts by IP address unless given something else to count by. */
+export async function checkRateLimit(request: Request, policy: Policy, subject = getClientIp(request)): Promise<Result> {
   const windowMs = policy.windowSeconds * 1000;
-  // Hash the address so raw IPs are never stored.
-  const client = createHash("sha256").update(getClientIp(request)).digest("hex").slice(0, 32);
+  // Hashed so raw IPs and email addresses are never stored.
+  const client = createHash("sha256").update(subject).digest("hex").slice(0, 32);
   const key = `rate-limit:${policy.name}:${client}`;
   const redis = getRedisConfig();
 

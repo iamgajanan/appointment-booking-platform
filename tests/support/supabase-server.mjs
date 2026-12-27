@@ -1,11 +1,18 @@
 // A small stand-in for Supabase's HTTP API: just the parts of PostgREST and Auth
 // that this app calls, backed by the real schema. Never used outside tests.
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { createTestDatabase, queryAs } from "./database.mjs";
-import { ANON_KEY, OTHER_OWNER, OWNER, seed, SERVICE_ROLE_KEY } from "./fixtures.mjs";
+import { ADMIN, ANON_KEY, OTHER_OWNER, OWNER, seed, SERVICE_ROLE_KEY } from "./fixtures.mjs";
 
-const USERS = [OWNER, OTHER_OWNER];
+/** Everyone with a login, and the unused links they were sent. Reset with the database. */
+const USERS = [];
+const LINKS = new Map();
+function resetUsers() {
+  USERS.splice(0, USERS.length, ...[OWNER, OTHER_OWNER, ADMIN].map((user) => ({ ...user, lastSignInAt: "2026-01-01T00:00:00Z" })));
+  LINKS.clear();
+}
 const OPERATORS = { eq: "=", neq: "<>", lt: "<", lte: "<=", gt: ">", gte: ">=", ilike: "ilike" };
 const RESERVED = new Set(["select", "order", "limit", "offset", "on_conflict", "columns"]);
 
@@ -82,6 +89,7 @@ function encode(value) {
 }
 
 function createSession(user) {
+  user.lastSignInAt = new Date().toISOString();
   const expiresAt = Math.floor(Date.now() / 1000) + 3600;
   return {
     access_token: `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: user.id, exp: expiresAt, role: "authenticated" })}.${encode("test")}`,
@@ -94,7 +102,7 @@ function createSession(user) {
 }
 
 function toAuthUser(user) {
-  return { id: user.id, aud: "authenticated", role: "authenticated", email: user.email, user_metadata: {}, app_metadata: {}, created_at: "2026-01-01T00:00:00Z" };
+  return { id: user.id, aud: "authenticated", role: "authenticated", email: user.email, user_metadata: user.metadata ?? {}, app_metadata: {}, last_sign_in_at: user.lastSignInAt, created_at: "2026-01-01T00:00:00Z" };
 }
 
 function userFromToken(token) {
@@ -115,6 +123,7 @@ async function readBody(request) {
 export async function startSupabaseServer({ port = 0 } = {}) {
   const db = await createTestDatabase();
   await seed(db);
+  resetUsers();
   /** Tests add a table name here to make every request for it fail. */
   const failingTables = new Set();
 
@@ -126,7 +135,7 @@ export async function startSupabaseServer({ port = 0 } = {}) {
         "Content-Type": "application/json",
         "Access-Control-Allow-Origin": request.headers.origin ?? "*",
         "Access-Control-Allow-Headers": request.headers["access-control-request-headers"] ?? "*",
-        "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
+        "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
       });
       response.end(body === undefined ? "" : JSON.stringify(body));
     };
@@ -139,6 +148,7 @@ export async function startSupabaseServer({ port = 0 } = {}) {
       if (url.pathname === "/test/reset") {
         failingTables.clear();
         await seed(db);
+        resetUsers();
         return send(200, { ok: true });
       }
       if (url.pathname === "/test/fail") {
@@ -152,8 +162,29 @@ export async function startSupabaseServer({ port = 0 } = {}) {
       }
       if (url.pathname === "/auth/v1/user") {
         const user = userFromToken(token);
+        if (user && request.method === "PUT") user.password = body.password;
         return user ? send(200, toAuthUser(user)) : send(401, { code: "bad_jwt", msg: "Invalid token" });
       }
+      if (url.pathname === "/auth/v1/admin/generate_link" && token === SERVICE_ROLE_KEY) {
+        let user = USERS.find((item) => item.email === body.email);
+        if (body.type === "invite" && user?.lastSignInAt) return send(422, { error_code: "email_exists", msg: "Already registered" });
+        if (body.type === "recovery" && !user) return send(404, { error_code: "user_not_found", msg: "User not found" });
+        if (!user) {
+          user = { id: randomUUID(), email: body.email, metadata: body.data };
+          USERS.push(user);
+          await db.query("insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3)", [user.id, user.email, body.data ?? {}]);
+        }
+        const hashedToken = randomUUID();
+        LINKS.set(hashedToken, { user, type: body.type });
+        return send(200, { ...toAuthUser(user), action_link: "", email_otp: "", hashed_token: hashedToken, redirect_to: "", verification_type: body.type });
+      }
+      if (url.pathname === "/auth/v1/verify") {
+        const link = LINKS.get(body.token_hash);
+        if (!link || link.type !== body.type) return send(403, { error_code: "otp_expired", msg: "Email link is invalid or has expired" });
+        LINKS.delete(body.token_hash);
+        return send(200, createSession(link.user));
+      }
+      if (url.pathname === "/test/links") return send(200, [...LINKS].map(([hashedToken, link]) => ({ token: hashedToken, kind: link.type, email: link.user.email })));
       if (url.pathname.startsWith("/auth/v1/admin/users/") && token === SERVICE_ROLE_KEY) {
         const user = USERS.find((item) => url.pathname.endsWith(item.id));
         return user ? send(200, toAuthUser(user)) : send(404, { code: "user_not_found", msg: "User not found" });
@@ -200,6 +231,7 @@ export async function startSupabaseServer({ port = 0 } = {}) {
   return {
     db,
     failingTables,
+    resetUsers,
     url: `http://127.0.0.1:${server.address().port}`,
     async close() {
       server.closeAllConnections();

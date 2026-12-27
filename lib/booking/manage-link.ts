@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { getAppOrigin } from "@/lib/app-origin";
 
 const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -29,7 +30,5 @@ export function getManagePath(appointmentId: string) {
 
 /** The full address, for emails. */
 export function getManageUrl(appointmentId: string, request: Request) {
-  const productionHost = process.env.VERCEL_ENV === "production" ? process.env.VERCEL_PROJECT_PRODUCTION_URL : undefined;
-  const origin = productionHost ? `https://${productionHost}` : new URL(request.url).origin;
-  return `${origin}${getManagePath(appointmentId)}`;
+  return `${getAppOrigin(request)}${getManagePath(appointmentId)}`;
 }

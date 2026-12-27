@@ -38,14 +38,16 @@ const PLATFORM_SQL = `
     as $$ insert into vault.decrypted_secrets values ($2, $1) $$;
 `;
 
+// As on Supabase, new tables start open to every role; migrations then take access away.
 const GRANTS_SQL = `
   grant usage on schema public, auth to anon, authenticated, service_role;
-  grant all on all tables in schema public to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 `;
 
 export async function createTestDatabase() {
   const db = await PGlite.create({ extensions: { btree_gist, pgcrypto } });
   await db.exec(PLATFORM_SQL);
+  await db.exec(GRANTS_SQL);
   const files = (await readdir(migrationsDirectory)).filter((file) => file.endsWith(".sql")).sort();
   for (const file of files) {
     try {
@@ -54,7 +56,6 @@ export async function createTestDatabase() {
       throw new Error(`Migration ${file} failed: ${error.message}`, { cause: error });
     }
   }
-  await db.exec(GRANTS_SQL);
   return db;
 }
 

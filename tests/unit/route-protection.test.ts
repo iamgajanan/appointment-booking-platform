@@ -9,6 +9,7 @@ const PUBLIC_ROUTES = [
   "/api/public/appointments",
   "/api/public/availability",
   "/api/public/manage/[token]",
+  "/api/public/password-reset",
   "/auth/confirm",
   "/book/[slug]",
   "/forgot-password",
@@ -32,6 +33,8 @@ describe("route protection", () => {
   it("does not protect lookalike paths", () => {
     expect(isProtectedPath("/dashboard")).toBe(true);
     expect(isProtectedPath("/dashboard/business/1")).toBe(true);
+    expect(isProtectedPath("/admin")).toBe(true);
+    expect(isProtectedPath("/api/admin/businesses")).toBe(true);
     expect(isProtectedPath("/dashboards")).toBe(false);
   });
 });

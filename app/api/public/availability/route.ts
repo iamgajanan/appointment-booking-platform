@@ -3,8 +3,7 @@ import { buildSlots, dayOfWeek, isCalendarDate, localDayBounds } from "@/lib/boo
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
-
-const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+import { isUuid } from "@/lib/uuid";
 
 export async function GET(request: Request) {
   const limited = await enforceRateLimit(request, RATE_LIMITS.publicAvailability);
@@ -21,14 +20,14 @@ export async function GET(request: Request) {
   if (!isCalendarDate(date)) {
     return NextResponse.json({ error: "date must be a valid YYYY-MM-DD date" }, { status: 400 });
   }
-  if (serviceId && !UUID_PATTERN.test(serviceId)) {
+  if (serviceId && !isUuid(serviceId)) {
     return NextResponse.json({ error: "Selected service is not available" }, { status: 400 });
   }
 
   const supabase = createAdminClient();
   const { data: business, error: businessError } = await supabase
     .from("businesses")
-    .select("id, name, timezone")
+    .select("id, name, timezone, is_active")
     .eq("slug", slug)
     .maybeSingle();
 
@@ -38,6 +37,9 @@ export async function GET(request: Request) {
   }
   if (!business) {
     return NextResponse.json({ error: "Business not found" }, { status: 404 });
+  }
+  if (!business.is_active) {
+    return NextResponse.json({ error: "This business is not taking online bookings right now" }, { status: 409 });
   }
 
   const timezone = business.timezone || "UTC";
