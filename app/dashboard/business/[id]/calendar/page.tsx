@@ -1,10 +1,44 @@
-import { loadAppointments } from "@/lib/dashboard/appointments";
+import { headers } from "next/headers";
+import { isCalendarDate, todayIn } from "@/lib/booking/availability";
+import { isView } from "@/lib/calendar/views";
 import { requireOwnedBusiness } from "@/lib/dashboard/business";
+import { loadCalendarMonth } from "@/lib/dashboard/calendar";
 import CalendarClient from "./calendar-client";
 
-export default async function CalendarPage({ params }: { params: Promise<{ id: string }> }) {
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ view?: string; date?: string }> };
+
+export default async function CalendarPage({ params, searchParams }: Props) {
   const { id } = await params;
+  const query = await searchParams;
   const { supabase, business } = await requireOwnedBusiness(id);
-  const appointments = (await loadAppointments(supabase, id)).reverse();
-  return <CalendarClient business={{ id: business.id, name: business.name, timezone: business.timezone }} initialAppointments={appointments} />;
+  const timezone = business.timezone || "UTC";
+  // Rendered for each request. The browser starts from the same moment.
+  // eslint-disable-next-line react-hooks/purity
+  const now = Date.now();
+  const date = query.date && isCalendarDate(query.date) ? query.date : todayIn(timezone, now);
+  // A week is hard to read on a phone, so phones start with a day.
+  const isPhone = /Mobi/i.test((await headers()).get("user-agent") ?? "");
+  const view = query.view && isView(query.view) ? query.view : isPhone ? "day" : "week";
+
+  const [month, hours, closures, services] = await Promise.all([
+    loadCalendarMonth(supabase, id, date.slice(0, 7), timezone),
+    supabase.from("business_hours").select("day_of_week, start_time, end_time").eq("business_id", id),
+    supabase.from("business_closures").select("id, starts_on, ends_on, reason").eq("business_id", id),
+    supabase.from("services").select("id, name, duration_minutes").eq("business_id", id).eq("is_active", true).order("created_at"),
+  ]);
+  if (hours.error || closures.error || services.error) throw new Error("Unable to load the calendar");
+
+  return (
+    <CalendarClient
+      businessId={id}
+      timezone={timezone}
+      initialNow={now}
+      initialView={view}
+      initialDate={date}
+      initialMonth={month}
+      hours={hours.data}
+      closures={closures.data}
+      services={services.data}
+    />
+  );
 }

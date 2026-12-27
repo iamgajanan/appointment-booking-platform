@@ -1,0 +1,81 @@
+"use client";
+
+import { useState } from "react";
+import { Modal } from "@/components/dashboard/modal";
+import { MoveForm } from "@/components/dashboard/move-form";
+import { failure, mutedText, Notice, type NoticeState, primaryButton, secondaryButton, sendJson, StatusBadge } from "@/components/dashboard/ui";
+import type { OwnerAppointment } from "@/lib/dashboard/appointments";
+import type { TimeBlock } from "@/lib/dashboard/calendar";
+import { formatDateTime, formatTime } from "@/lib/format";
+import type { Selected } from "./calendar-client";
+
+type Shared = { businessId: string; timezone: string; onChanged: (message: string) => void };
+type Props = Shared & { now: number; selected: Selected; onClose: () => void };
+
+export default function DetailsDialog({ selected, now, onClose, ...shared }: Props) {
+  return "block" in selected
+    ? <Modal title={selected.block.reason || "Blocked time"} onClose={onClose}><BlockDetails block={selected.block} {...shared} /></Modal>
+    : <Modal title={selected.appointment.customer_name} onClose={onClose}><AppointmentDetails appointment={selected.appointment} now={now} {...shared} /></Modal>;
+}
+
+function useAction(onChanged: Shared["onChanged"]) {
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<NoticeState>(null);
+  async function run(action: () => Promise<unknown>, done: string) {
+    setSaving(true);
+    setNotice(null);
+    try {
+      await action();
+      onChanged(done);
+    } catch (error) {
+      setNotice(failure(error));
+      setSaving(false);
+    }
+  }
+  return { saving, notice, run };
+}
+
+function BlockDetails({ block, businessId, timezone, onChanged }: Shared & { block: TimeBlock }) {
+  const { saving, notice, run } = useAction(onChanged);
+  return (
+    <>
+      <p className="mb-5 text-sm">{formatDateTime(block.start_at, timezone)} – {formatTime(block.end_at, timezone)}</p>
+      <Notice notice={notice} />
+      <button type="button" disabled={saving} onClick={() => run(() => sendJson(`/api/businesses/${businessId}/blocks/${block.id}`, "DELETE"), "Time unblocked. Customers can book it again.")} className={primaryButton}>Unblock this time</button>
+    </>
+  );
+}
+
+function AppointmentDetails({ appointment, now, businessId, timezone, onChanged }: Shared & { appointment: OwnerAppointment; now: number }) {
+  const { saving, notice, run } = useAction(onChanged);
+  const [step, setStep] = useState<"view" | "move" | "cancel">("view");
+  const open = appointment.status !== "completed" && appointment.status !== "cancelled";
+  const setStatus = (status: string, done: string) => run(() => sendJson(`/api/businesses/${businessId}/appointments/${appointment.id}`, "PATCH", { status }), done);
+
+  return (
+    <>
+      <StatusBadge status={appointment.status} />
+      <p className="mt-3 text-sm font-semibold">{formatDateTime(appointment.start_at, timezone)} – {formatTime(appointment.end_at, timezone)}</p>
+      <p className={`mt-1 text-sm ${mutedText}`}>{appointment.service_name}</p>
+      <p className="mb-5 mt-3 break-all text-sm">
+        {appointment.customer_phone ? <a href={`tel:${appointment.customer_phone}`} className="font-semibold !text-[#315c39] !underline">{appointment.customer_phone}</a> : "No phone number"}
+        {appointment.customer_email && <><br />{appointment.customer_email}</>}
+      </p>
+      <Notice notice={notice} />
+      {open && step === "view" && (
+        <div className="flex flex-wrap gap-2">
+          {Date.parse(appointment.start_at) <= now && <button type="button" disabled={saving} onClick={() => setStatus("completed", `${appointment.customer_name}'s appointment is completed.`)} className={primaryButton}>Mark completed</button>}
+          <button type="button" disabled={saving} onClick={() => setStep("move")} className={secondaryButton}>Move</button>
+          <button type="button" disabled={saving} onClick={() => setStep("cancel")} className={`${secondaryButton} !text-[#9b3232]`}>Cancel appointment</button>
+        </div>
+      )}
+      {step === "cancel" && (
+        <div className="rounded-2xl bg-[#fff0f0] p-4">
+          <p className="mb-3 text-sm">Cancel this appointment? The time becomes free for others.</p>
+          <div className="flex flex-wrap gap-2"><button type="button" disabled={saving} onClick={() => setStatus("cancelled", `${appointment.customer_name}'s appointment is cancelled.`)} className={primaryButton}>Yes, cancel it</button><button type="button" onClick={() => setStep("view")} className={secondaryButton}>Keep it</button></div>
+        </div>
+      )}
+      {step === "move" && <MoveForm businessId={businessId} timezone={timezone} appointment={appointment} onMoved={({ start_at }) => onChanged(`${appointment.customer_name} is moved to ${formatDateTime(start_at, timezone)}.`)} onClose={() => setStep("view")} />}
+    </>
+  );
+}

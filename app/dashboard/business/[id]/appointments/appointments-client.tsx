@@ -1,8 +1,8 @@
 "use client";
 
-import { type FormEvent, useMemo, useState } from "react";
-import { cardClass, EmptyState, failure, inputClass, labelClass, mutedText, Notice, type NoticeState, PageHeader, primaryButton, secondaryButton, sendJson, StatusBadge } from "@/components/dashboard/ui";
-import { todayIn, zonedTimeToUtc } from "@/lib/booking/availability";
+import { useMemo, useState } from "react";
+import { MoveForm } from "@/components/dashboard/move-form";
+import { cardClass, EmptyState, failure, inputClass, mutedText, Notice, type NoticeState, PageHeader, sendJson, StatusBadge } from "@/components/dashboard/ui";
 import type { OwnerAppointment } from "@/lib/dashboard/appointments";
 import { formatDateTime, formatTime } from "@/lib/format";
 
@@ -20,18 +20,13 @@ function matches(appointment: OwnerAppointment, filter: Filter, now: number) {
   return appointment.status === filter;
 }
 
-/** The business-local time of day as HH:MM, for a time input. */
-function timeInput(value: string, timeZone: string) {
-  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(new Date(value));
-}
-
 export default function AppointmentsClient({ business, initialAppointments, initialFilter, now }: Props) {
   const [appointments, setAppointments] = useState(initialAppointments);
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState<NoticeState>(null);
   const [savingId, setSavingId] = useState("");
-  const [moving, setMoving] = useState<{ id: string; date: string; time: string } | null>(null);
+  const [movingId, setMovingId] = useState("");
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -48,7 +43,6 @@ export default function AppointmentsClient({ business, initialAppointments, init
     try {
       const result = await sendJson(`/api/businesses/${business.id}/appointments/${appointment.id}`, "PATCH", changes);
       setAppointments((current) => current.map((item) => (item.id === appointment.id ? { ...item, ...result.appointment } : item)));
-      setMoving(null);
       setNotice({ text: done, failed: false });
     } catch (error) {
       setNotice(failure(error));
@@ -62,15 +56,10 @@ export default function AppointmentsClient({ business, initialAppointments, init
     void update(appointment, { status: "cancelled" }, `${appointment.customer_name}'s appointment is cancelled.`);
   }
 
-  function move(event: FormEvent, appointment: OwnerAppointment) {
-    event.preventDefault();
-    if (!moving) return;
-    const [hours, minutes] = moving.time.split(":").map(Number);
-    const start = zonedTimeToUtc(moving.date, hours * 60 + minutes, business.timezone);
-    if (start === null) return setNotice({ text: "That time does not exist on this date. Choose another.", failed: true });
-    const length = Date.parse(appointment.end_at) - Date.parse(appointment.start_at);
-    const startAt = new Date(start).toISOString();
-    void update(appointment, { start_at: startAt, end_at: new Date(start + length).toISOString() }, `${appointment.customer_name} is moved to ${formatDateTime(startAt, business.timezone)}.`);
+  function moved(appointment: OwnerAppointment, changes: { start_at: string; end_at: string }) {
+    setAppointments((current) => current.map((item) => (item.id === appointment.id ? { ...item, ...changes } : item)));
+    setMovingId("");
+    setNotice({ text: `${appointment.customer_name} is moved to ${formatDateTime(changes.start_at, business.timezone)}.`, failed: false });
   }
 
   return (
@@ -101,19 +90,11 @@ export default function AppointmentsClient({ business, initialAppointments, init
                 </p>
                 <div className="mt-auto flex flex-wrap gap-2">
                   {open && started && <button type="button" disabled={saving} onClick={() => update(item, { status: "completed" }, `${item.customer_name}'s appointment is completed.`)} className={smallButton}>Mark completed</button>}
-                  {open && <button type="button" disabled={saving} onClick={() => setMoving({ id: item.id, date: todayIn(business.timezone, Date.parse(item.start_at)), time: timeInput(item.start_at, business.timezone) })} className={smallButton}>Reschedule</button>}
+                  {open && <button type="button" disabled={saving} onClick={() => setMovingId(item.id)} className={smallButton}>Reschedule</button>}
                   {open && <button type="button" disabled={saving} onClick={() => cancel(item)} className={`${smallButton} !text-[#9b3232]`}>Cancel</button>}
                   {item.status === "cancelled" && !started && <button type="button" disabled={saving} onClick={() => update(item, { status: "confirmed" }, `${item.customer_name}'s appointment is confirmed again.`)} className={smallButton}>Restore</button>}
                 </div>
-                {moving?.id === item.id && (
-                  <form onSubmit={(event) => move(event, item)} className="mt-4 rounded-2xl bg-[#f3f6f1] p-4">
-                    <div className="grid grid-cols-2 gap-3">
-                      <label className={labelClass}>New date<input type="date" required min={todayIn(business.timezone)} value={moving.date} onChange={(event) => setMoving({ ...moving, date: event.target.value })} className={inputClass} /></label>
-                      <label className={labelClass}>New time<input type="time" required value={moving.time} onChange={(event) => setMoving({ ...moving, time: event.target.value })} className={inputClass} /></label>
-                    </div>
-                    <div className="mt-3 flex gap-2"><button type="submit" disabled={saving} className={primaryButton}>{saving ? "Saving…" : "Save time"}</button><button type="button" onClick={() => setMoving(null)} className={secondaryButton}>Close</button></div>
-                  </form>
-                )}
+                {movingId === item.id && <MoveForm businessId={business.id} timezone={business.timezone} appointment={item} onMoved={(changes) => moved(item, changes)} onClose={() => setMovingId("")} />}
               </article>
             );
           })}

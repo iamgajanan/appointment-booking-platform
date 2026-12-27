@@ -32,7 +32,10 @@ import { POST as addClosure } from "@/app/api/businesses/[id]/closures/route";
 import { PUT as saveHours } from "@/app/api/businesses/[id]/hours/route";
 import { DELETE as deleteService, PATCH as changeService } from "@/app/api/businesses/[id]/services/[serviceId]/route";
 import { POST as addService } from "@/app/api/businesses/[id]/services/route";
-import { GET as listAppointments } from "@/app/api/businesses/[id]/appointments/route";
+import { DELETE as unblockTime } from "@/app/api/businesses/[id]/blocks/[blockId]/route";
+import { POST as blockTime } from "@/app/api/businesses/[id]/blocks/route";
+import { GET as getCalendar } from "@/app/api/businesses/[id]/calendar/route";
+import { GET as listAppointments, POST as addAppointment } from "@/app/api/businesses/[id]/appointments/route";
 import { GET as sendReminders } from "@/app/api/cron/appointment-reminders/route";
 import { POST as createBooking } from "@/app/api/public/appointments/route";
 import { GET as getAvailability } from "@/app/api/public/availability/route";
@@ -378,6 +381,89 @@ describe("owner APIs", () => {
     expect((await changeService(send({ isActive: false }), serviceParams(OTHER_SERVICE.id, OTHER_BUSINESS.id))).status).toBe(404);
     expect((await deleteService(send({}), serviceParams(service.id))).status).toBe(200);
     expect((await deleteService(send({}), serviceParams(service.id))).status).toBe(404);
+  });
+
+  it("add a walk-in, and insist on times the rules refuse", async () => {
+    const add = (body: object, id = BUSINESS.id) =>
+      addAppointment(new Request("http://localhost/", { method: "POST", body: JSON.stringify({ customerName: "Ravi", serviceId: SERVICE.id, startAt: indiaTime(day, "10:00"), ...body }) }), params(id));
+    expect((await add({})).status).toBe(401);
+    await signIn(OWNER);
+    expect((await add({}, OTHER_BUSINESS.id)).status).toBe(404);
+    expect((await add({ customerName: " " })).status).toBe(400);
+    expect((await add({ customerPhone: "call me" })).status).toBe(400);
+    expect((await add({ customerEmail: "nope" })).status).toBe(400);
+    expect((await add({ startAt: "soon" })).status).toBe(400);
+    expect((await add({ serviceId: OTHER_SERVICE.id })).status).toBe(404);
+
+    const added = await add({ customerEmail: "Ravi@Example.com" });
+    expect(added.status).toBe(201);
+    expect(await added.json()).toMatchObject({ emailSent: true, appointment: { end_at: expect.any(String) } });
+    expect(sendEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerEmail: "ravi@example.com", manageUrl: expect.stringContaining("/manage/") }));
+    // The owner made this booking, so they need no email about it.
+    expect(sendOwnerEmail).not.toHaveBeenCalled();
+
+    const overlap = await add({ override: true });
+    expect(overlap.status).toBe(409);
+    expect(await overlap.json()).toMatchObject({ canOverride: false });
+
+    const late = await add({ startAt: indiaTime(day, "20:00") });
+    expect(late.status).toBe(409);
+    expect(await late.json()).toEqual({ error: "The selected time is outside business hours", canOverride: true });
+    expect((await add({ startAt: indiaTime(day, "20:00"), override: true })).status).toBe(201);
+
+    // A visit that already happened is recorded without a confirmation.
+    sendEmail.mockClear();
+    expect((await add({ startAt: indiaTime(indiaDate(-1), "10:00"), override: true, customerEmail: "ravi@example.com" })).status).toBe(201);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("move an appointment past closing time only when the owner insists, and the customer cannot", async () => {
+    const id = await insertAppointment();
+    const times = { start_at: indiaTime(day, "20:00"), end_at: indiaTime(day, "20:30") };
+    await signIn(OWNER);
+    expect(await (await patch(id, times)).json()).toMatchObject({ canOverride: true });
+    expect((await patch(id, { ...times, override: true })).status).toBe(200);
+    const customerMove = await changeBooking(
+      new Request("http://localhost/", { method: "POST", body: JSON.stringify({ action: "reschedule", startAt: indiaTime(day, "21:00") }) }),
+      { params: Promise.resolve({ token: createManageToken(id) }) },
+    );
+    expect(customerMove.status).toBe(409);
+  });
+
+  it("block time, hide it from customers, and unblock it", async () => {
+    const block = (body: object, id = BUSINESS.id) => blockTime(new Request("http://localhost/", { method: "POST", body: JSON.stringify(body) }), params(id));
+    const lunch = { startAt: indiaTime(day, "10:00"), endAt: indiaTime(day, "11:30"), reason: "Team meeting" };
+    const slots = async () => (await (await getAvailability(new Request(`http://localhost/?slug=${BUSINESS.slug}&date=${day}`))).json()).slots as { label: string }[];
+    expect((await block(lunch)).status).toBe(401);
+    await insertAppointment();
+    await signIn(OWNER);
+    expect((await block(lunch, OTHER_BUSINESS.id)).status).toBe(404);
+    expect((await block({ ...lunch, endAt: lunch.startAt })).status).toBe(400);
+    expect((await block({ ...lunch, endAt: indiaTime(indiaDate(5), "10:00") })).status).toBe(400);
+    expect((await block({ startAt: indiaTime(indiaDate(-1), "10:00"), endAt: indiaTime(indiaDate(-1), "11:00") })).status).toBe(400);
+
+    const added = await block(lunch);
+    expect(added.status).toBe(201);
+    const { block: saved, existingBookings } = await added.json();
+    expect(existingBookings).toBe(1);
+    expect((await slots()).map((slot) => slot.label).slice(0, 4)).toEqual(["9:00 AM", "9:30 AM", "11:30 AM", "12:00 PM"]);
+    // The reason is the owner's own note.
+    expect(JSON.stringify(await (await getAvailability(new Request(`http://localhost/?slug=${BUSINESS.slug}&date=${day}`))).json())).not.toContain("Team meeting");
+    const booking = await createBooking(new Request("http://localhost/", { method: "POST", body: JSON.stringify({ slug: BUSINESS.slug, serviceId: SERVICE.id, customerName: "Asha", startAt: indiaTime(day, "11:00"), endAt: indiaTime(day, "11:30") }) }));
+    expect(booking.status).toBe(409);
+
+    const calendar = async (month: string) => getCalendar(new Request(`http://localhost/?month=${month}`), params(BUSINESS.id));
+    expect(await (await calendar(day.slice(0, 7))).json()).toMatchObject({ appointments: [{ customer_name: "Asha", service_name: SERVICE.name }], blocks: [{ reason: "Team meeting" }] });
+    expect((await calendar("2027-13")).status).toBe(400);
+
+    const remove = (id: string) => unblockTime(new Request("http://localhost/"), { params: Promise.resolve({ id, blockId: saved.id }) });
+    await signIn(OTHER_OWNER);
+    expect((await getCalendar(new Request("http://localhost/?month=2027-01"), params(BUSINESS.id))).status).toBe(404);
+    expect((await remove(BUSINESS.id)).status).toBe(404);
+    expect((await remove(OTHER_BUSINESS.id)).status).toBe(404);
+    await signIn(OWNER);
+    expect((await remove(BUSINESS.id)).status).toBe(200);
+    expect(await slots()).toHaveLength(15);
   });
 
   it("add and remove a day off", async () => {

@@ -111,6 +111,49 @@ describe("booking rules enforced by the database", () => {
   });
 });
 
+describe("blocked time and owner overrides", () => {
+  const owner = { role: "authenticated", userId: OWNER.id };
+  const insertAs = (identity: { role: string; userId?: string }, start: string, override: boolean, date = day) => queryAs(db, identity,
+    "insert into appointments (business_id, service_id, customer_name, start_at, end_at, overrides_rules) values ($1, $2, 'Asha', $3::timestamptz, $3::timestamptz + interval '30 minutes', $4) returning id",
+    [BUSINESS.id, SERVICE.id, indiaTime(date, start), override]);
+  const block = (start: string, end: string) =>
+    db.query("insert into business_time_blocks (business_id, start_at, end_at) values ($1, $2, $3)", [BUSINESS.id, indiaTime(day, start), indiaTime(day, end)]);
+
+  it("refuses bookings that touch a block, but not ones beside it", async () => {
+    await block("11:00", "12:00");
+    await expect(book({ start: "10:45", end: "11:15" })).rejects.toThrow(/time is blocked/);
+    await expect(book({ start: "11:30", end: "12:00" })).rejects.toThrow(/time is blocked/);
+    await expect(book({ start: "10:30", end: "11:00" })).resolves.toBeDefined();
+    await expect(book({ start: "12:00", end: "12:30" })).resolves.toBeDefined();
+  });
+
+  it("lets only the signed-in owner override the timing rules", async () => {
+    await block("11:00", "12:00");
+    for (const start of ["11:00", "20:00"]) {
+      await expect(insertAs(owner, start, false)).rejects.toThrow();
+      // The server books for customers, so the flag must do nothing there.
+      await expect(insertAs({ role: "service_role" }, start, true)).rejects.toThrow(/blocked|outside business hours/);
+      await expect(insertAs({ role: "authenticated", userId: OTHER_OWNER.id }, start, true)).rejects.toThrow();
+      expect((await insertAs(owner, start, true)).rows).toHaveLength(1);
+    }
+    expect((await insertAs(owner, "10:00", true, indiaDate(-1))).rows).toHaveLength(1);
+  });
+
+  it("never lets anyone double-book or book into a paused business", async () => {
+    await book();
+    await expect(insertAs(owner, "10:15", true)).rejects.toThrow(/appointments_no_overlapping_active/);
+    await db.query("update businesses set is_active = false where id = $1", [BUSINESS.id]);
+    await expect(insertAs(owner, "14:00", true)).rejects.toThrow(/not accepting/);
+  });
+
+  it("keeps blocks private to their owner", async () => {
+    await block("11:00", "12:00");
+    expect((await queryAs(db, owner, "select * from business_time_blocks")).rows).toHaveLength(1);
+    expect((await queryAs(db, { role: "authenticated", userId: OTHER_OWNER.id }, "select * from business_time_blocks")).rows).toEqual([]);
+    await expect(queryAs(db, { role: "anon" }, "select * from business_time_blocks")).rejects.toThrow(/permission denied/);
+  });
+});
+
 describe("row-level security", () => {
   const owner = { role: "authenticated", userId: OWNER.id };
   const other = { role: "authenticated", userId: OTHER_OWNER.id };

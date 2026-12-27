@@ -54,7 +54,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
       .maybeSingle();
 
     if (error) {
-      if (error.code === "23P01" || /outside business hours|closed on this date|in the future|booking window|cross local/i.test(error.message)) {
+      if (error.code === "23P01" || /outside business hours|closed on this date|time is blocked|in the future|booking window|cross local/i.test(error.message)) {
         return fail("That time is not available. Please choose another", 409);
       }
       if (/not available|not accepting|duration does not match/i.test(error.message)) {

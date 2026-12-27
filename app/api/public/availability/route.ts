@@ -44,7 +44,7 @@ export async function GET(request: Request) {
 
   const timezone = business.timezone || "UTC";
   const day = localDayBounds(date, timezone);
-  const [settings, service, hours, appointments, closure] = await Promise.all([
+  const [settings, service, hours, appointments, closure, blocks] = await Promise.all([
     supabase
       .from("business_booking_settings")
       .select("appointment_duration_minutes, slot_interval_minutes, buffer_minutes")
@@ -77,10 +77,16 @@ export async function GET(request: Request) {
       .gte("ends_on", date)
       .limit(1)
       .maybeSingle(),
+    supabase
+      .from("business_time_blocks")
+      .select("start_at, end_at")
+      .eq("business_id", business.id)
+      .lt("start_at", day.to)
+      .gt("end_at", day.from),
   ]);
 
   // Guessing after a failed read could offer a time that is already taken.
-  const loadError = settings.error ?? service.error ?? hours.error ?? appointments.error ?? closure.error;
+  const loadError = settings.error ?? service.error ?? hours.error ?? appointments.error ?? closure.error ?? blocks.error;
   if (loadError) {
     await reportFailure("Load availability", { code: loadError.code });
     return NextResponse.json({ error: "Unable to load availability" }, { status: 503 });
@@ -94,7 +100,7 @@ export async function GET(request: Request) {
     date,
     timezone,
     periods: (hours.data ?? []).filter((item) => Number(item.day_of_week) === dayOfWeek(date)),
-    booked: appointments.data ?? [],
+    booked: [...(appointments.data ?? []), ...(blocks.data ?? [])],
     durationMinutes: service.data?.duration_minutes ?? settings.data?.appointment_duration_minutes ?? 30,
     intervalMinutes: settings.data?.slot_interval_minutes ?? 30,
     bufferMinutes: settings.data?.buffer_minutes ?? 0,

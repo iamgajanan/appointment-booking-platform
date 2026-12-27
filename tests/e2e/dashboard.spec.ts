@@ -30,10 +30,11 @@ test("the sidebar reaches every screen", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: BUSINESS.name })).toBeVisible();
   await expect(page.getByRole("link", { name: /Add a phone number/ })).toBeVisible();
   const menu = page.getByRole("navigation", { name: "Business" });
-  for (const [link, heading] of [
+  const screens: [string, string | RegExp][] = [
     ["Appointments", "Appointments"], ["Customers", "Customers"], ["Services", "Services"], ["Hours and holidays", "Hours and holidays"],
-    ["Email settings", "Email settings"], ["Business profile", "Business profile"], ["Calendar", "Your calendar."],
-  ]) {
+    ["Email settings", "Email settings"], ["Business profile", "Business profile"], ["Calendar", /\d+ \w+ – \d+ \w+ \d{4}/],
+  ];
+  for (const [link, heading] of screens) {
     await menu.getByRole("link", { name: link }).click();
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
     await expect(menu.getByRole("link", { name: link })).toHaveAttribute("aria-current", "page");
@@ -164,8 +165,9 @@ test("login stays busy until the dashboard opens, and slow screens show a placeh
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   await page.route(/\/dashboard/, async (route) => { await held; await route.continue(); });
+  const signedIn = page.waitForResponse(/auth\/v1\/token/);
   await page.getByRole("button", { name: /log in/i }).click();
-  await page.waitForResponse(/auth\/v1\/token/);
+  await signedIn;
   await page.waitForTimeout(500);
   await expect(page.getByRole("button", { name: "Signing in…" })).toBeDisabled();
   release();

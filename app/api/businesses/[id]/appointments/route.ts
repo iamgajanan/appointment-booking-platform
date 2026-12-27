@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import { isValidEmail, isValidPhone, MAX_NAME_LENGTH } from "@/lib/booking/customer";
+import { getManageUrl } from "@/lib/booking/manage-link";
+import { describeBookingProblem } from "@/lib/booking/owner-errors";
+import { sendAppointmentEmail } from "@/lib/notifications/email";
 import { createClient } from "@/lib/supabase/server";
 
 const ALLOWED_STATUSES = new Set(["pending", "confirmed", "cancelled", "completed"]);
@@ -75,4 +79,61 @@ export async function GET(
   }
 
   return NextResponse.json({ appointments: appointments ?? [] });
+}
+
+/** Adds a walk-in or phone booking. The owner may insist on a time the usual rules refuse, but never on an overlap. */
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { data: business } = await supabase.from("businesses").select("id, name, timezone").eq("id", id).eq("owner_id", user.id).maybeSingle();
+  if (!business) return NextResponse.json({ error: "Business not found" }, { status: 404 });
+
+  const body = await request.json().catch(() => null);
+  const customerName = String(body?.customerName ?? "").trim();
+  const customerPhone = String(body?.customerPhone ?? "").trim();
+  const customerEmail = String(body?.customerEmail ?? "").trim().toLowerCase();
+  const serviceId = String(body?.serviceId ?? "") || null;
+  const start = Date.parse(String(body?.startAt ?? ""));
+  if (!customerName || customerName.length > MAX_NAME_LENGTH) return NextResponse.json({ error: "Enter the customer's name" }, { status: 400 });
+  if (customerPhone && !isValidPhone(customerPhone)) return NextResponse.json({ error: "Invalid phone number" }, { status: 400 });
+  if (customerEmail && !isValidEmail(customerEmail)) return NextResponse.json({ error: "Invalid email address" }, { status: 400 });
+  if (Number.isNaN(start)) return NextResponse.json({ error: "Choose a valid date and time" }, { status: 400 });
+
+  const [service, settings, notifications] = await Promise.all([
+    serviceId ? supabase.from("services").select("name, duration_minutes").eq("id", serviceId).eq("business_id", id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    supabase.from("business_booking_settings").select("appointment_duration_minutes").eq("business_id", id).maybeSingle(),
+    supabase.from("business_notification_settings").select("email_booking_confirmation").eq("business_id", id).maybeSingle(),
+  ]);
+  if (service.error || settings.error) return NextResponse.json({ error: "Unable to add the appointment" }, { status: 503 });
+  if (serviceId && !service.data) return NextResponse.json({ error: "Service not found" }, { status: 404 });
+
+  const minutes = service.data?.duration_minutes ?? settings.data?.appointment_duration_minutes ?? 30;
+  const { data: appointment, error } = await supabase
+    .from("appointments")
+    .insert({
+      business_id: id,
+      service_id: serviceId,
+      customer_name: customerName,
+      customer_phone: customerPhone || null,
+      customer_email: customerEmail || null,
+      start_at: new Date(start).toISOString(),
+      end_at: new Date(start + minutes * 60_000).toISOString(),
+      status: "confirmed",
+      overrides_rules: body?.override === true,
+    })
+    .select("id, start_at, end_at")
+    .single();
+  if (error) return NextResponse.json(describeBookingProblem(error.message, "Unable to add the appointment"), { status: 409 });
+
+  // No confirmation for a visit that has already started.
+  const email = customerEmail && start > Date.now() && (notifications.data?.email_booking_confirmation ?? true)
+    ? await sendAppointmentEmail({
+        customerName, customerEmail, businessName: business.name, serviceName: service.data?.name ?? null, startAt: appointment.start_at,
+        endAt: appointment.end_at, status: "confirmed", timezone: business.timezone, manageUrl: getManageUrl(appointment.id, request),
+      })
+    : null;
+  return NextResponse.json({ appointment, emailSent: email?.sent ?? false }, { status: 201 });
 }

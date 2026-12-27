@@ -50,7 +50,7 @@ export function EmptyState({ title, children }: { title: string; children: React
 export async function sendJson(url: string, method: string, body?: object) {
   const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error ?? "Something went wrong. Please try again.");
+  if (!response.ok) throw Object.assign(new Error(result.error ?? "Something went wrong. Please try again"), { canOverride: result.canOverride === true });
   return result;
 }
 
