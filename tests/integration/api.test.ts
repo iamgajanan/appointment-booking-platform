@@ -30,6 +30,8 @@ import { PATCH as updateAppointment } from "@/app/api/businesses/[id]/appointmen
 import { DELETE as removeClosure } from "@/app/api/businesses/[id]/closures/[closureId]/route";
 import { POST as addClosure } from "@/app/api/businesses/[id]/closures/route";
 import { PUT as saveHours } from "@/app/api/businesses/[id]/hours/route";
+import { DELETE as deleteService, PATCH as changeService } from "@/app/api/businesses/[id]/services/[serviceId]/route";
+import { POST as addService } from "@/app/api/businesses/[id]/services/route";
 import { GET as listAppointments } from "@/app/api/businesses/[id]/appointments/route";
 import { GET as sendReminders } from "@/app/api/cron/appointment-reminders/route";
 import { POST as createBooking } from "@/app/api/public/appointments/route";
@@ -349,6 +351,33 @@ describe("owner APIs", () => {
     expect((await overlap.json()).error).toBe("Sunday: time periods must not overlap.");
     const { rows } = await supabase.db.query<{ count: number }>("select count(*)::int as count from business_hours where business_id = $1", [BUSINESS.id]);
     expect(rows[0].count).toBe(14);
+  });
+
+  it("add, edit, hide and delete a service", async () => {
+    const send = (body: object) => new Request("http://localhost/", { method: "POST", body: JSON.stringify(body) });
+    const serviceParams = (serviceId: string, id = BUSINESS.id) => ({ params: Promise.resolve({ id, serviceId }) });
+    const details = { name: "Cleaning", description: "", durationMinutes: 45, price: "800" };
+    expect((await changeService(send(details), serviceParams(SERVICE.id))).status).toBe(401);
+
+    await signIn(OWNER);
+    const added = await addService(send(details), params(BUSINESS.id));
+    expect(added.status).toBe(201);
+    const { service } = await added.json();
+    const edited = await changeService(send({ ...details, name: "Deep cleaning", price: 1200 }), serviceParams(service.id));
+    expect(await edited.json()).toMatchObject({ service: { name: "Deep cleaning", duration_minutes: 45, price: 1200, is_active: true } });
+    expect((await changeService(send({ ...details, name: "" }), serviceParams(service.id))).status).toBe(400);
+    expect((await changeService(send({ ...details, durationMinutes: 1 }), serviceParams(service.id))).status).toBe(400);
+
+    // Hiding a service stops new bookings and keeps its details.
+    expect(await (await changeService(send({ isActive: false }), serviceParams(SERVICE.id))).json()).toMatchObject({ service: { name: SERVICE.name, is_active: false } });
+    const booking = await createBooking(send({ slug: BUSINESS.slug, serviceId: SERVICE.id, customerName: "Asha", startAt: indiaTime(day, "10:00"), endAt: indiaTime(day, "10:30") }));
+    expect(booking.status).toBe(400);
+
+    // Someone else's service, by either business id.
+    expect((await changeService(send({ isActive: false }), serviceParams(OTHER_SERVICE.id))).status).toBe(404);
+    expect((await changeService(send({ isActive: false }), serviceParams(OTHER_SERVICE.id, OTHER_BUSINESS.id))).status).toBe(404);
+    expect((await deleteService(send({}), serviceParams(service.id))).status).toBe(200);
+    expect((await deleteService(send({}), serviceParams(service.id))).status).toBe(404);
   });
 
   it("add and remove a day off", async () => {

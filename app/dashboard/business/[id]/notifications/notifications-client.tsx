@@ -1,55 +1,72 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
+import { cardClass, failure, inputClass, labelClass, mutedText, Notice, type NoticeState, PageHeader, primaryButton, secondaryButton, sendJson } from "@/components/dashboard/ui";
 
-type Business = { id: string; name: string };
-type NotificationSettings = { email_booking_confirmation: boolean; email_status_updates: boolean; email_reminders: boolean; reminder_hours: number };
-const defaultSettings: NotificationSettings = { email_booking_confirmation: true, email_status_updates: true, email_reminders: true, reminder_hours: 24 };
+type Settings = { email_booking_confirmation: boolean; email_status_updates: boolean; email_reminders: boolean; reminder_hours: number };
 
-export default function NotificationsClient({ business }: { business: Business }) {
-  const [settings, setSettings] = useState<NotificationSettings>(defaultSettings);
-  const [loadingSettings, setLoadingSettings] = useState(true);
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [loadingTestEmail, setLoadingTestEmail] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+const DEFAULTS: Settings = { email_booking_confirmation: true, email_status_updates: true, email_reminders: true, reminder_hours: 24 };
+const EMAILS = [
+  ["email_booking_confirmation", "Booking confirmation", "Sent as soon as a customer books."],
+  ["email_status_updates", "Changes and cancellations", "Sent when an appointment is moved, cancelled or completed."],
+  ["email_reminders", "Reminder", "Sent before the appointment, at the time you choose below."],
+] as const;
+const REMINDER_HOURS = [1, 2, 6, 12, 24, 48, 72];
 
-  useEffect(() => {
-    async function loadSettings() {
-      try {
-        const response = await fetch(`/api/businesses/${business.id}/notification-settings`);
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error ?? "Unable to load notification settings.");
-        setSettings(result.settings ?? defaultSettings);
-      } catch (loadError) { setError(loadError instanceof Error ? loadError.message : "Unable to load notification settings."); }
-      finally { setLoadingSettings(false); }
+export default function NotificationsClient({ businessId, ownerEmail, initialSettings }: { businessId: string; ownerEmail: string; initialSettings: Settings | null }) {
+  const [settings, setSettings] = useState(initialSettings ?? DEFAULTS);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<NoticeState>(null);
+  const hours = REMINDER_HOURS.includes(settings.reminder_hours) ? REMINDER_HOURS : [settings.reminder_hours, ...REMINDER_HOURS];
+
+  async function run(action: () => Promise<string>) {
+    setSaving(true);
+    setNotice(null);
+    try {
+      setNotice({ text: await action(), failed: false });
+    } catch (error) {
+      setNotice(failure(error));
+    } finally {
+      setSaving(false);
     }
-    loadSettings();
-  }, [business.id]);
-
-  function updateSetting<K extends keyof NotificationSettings>(key: K, value: NotificationSettings[K]) { setSettings((current) => ({ ...current, [key]: value })); setMessage(""); setError(""); }
-
-  async function saveSettings() {
-    setSavingSettings(true); setMessage(""); setError("");
-    try {
-      const response = await fetch(`/api/businesses/${business.id}/notification-settings`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? "Unable to save notification settings.");
-      setSettings(result.settings ?? settings); setMessage("Notification preferences saved successfully.");
-    } catch (saveError) { setError(saveError instanceof Error ? saveError.message : "Unable to save notification settings."); }
-    finally { setSavingSettings(false); }
   }
 
-  async function sendTestEmail() {
-    setLoadingTestEmail(true); setMessage(""); setError("");
-    try {
-      const response = await fetch(`/api/businesses/${business.id}/notifications/test-email`, { method: "POST" });
-      const result = await response.json();
-      if (!response.ok) setError(result.error ?? "Unable to send test email."); else setMessage(result.message ?? "Test email sent successfully.");
-    } catch { setError("Unable to send test email."); }
-    finally { setLoadingTestEmail(false); }
+  function save(event: FormEvent) {
+    event.preventDefault();
+    void run(async () => {
+      await sendJson(`/api/businesses/${businessId}/notification-settings`, "PATCH", settings);
+      return "Email settings saved.";
+    });
   }
 
-  return <main className="min-h-screen bg-[#f7f8f5] text-[#18221d]"><header className="border-b border-[#e5e9e2] bg-white/90"><div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4"><Link href={`/dashboard/business/${business.id}/settings`} className="text-sm font-semibold text-[#617662]">← Back to settings</Link><span className="text-sm font-bold tracking-[-0.5px]">appointly notifications</span></div></header><section className="mx-auto max-w-4xl px-6 py-6"><p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-[#719075]">Notification center</p><h1 className="text-3xl font-semibold tracking-[-1.5px]">Email notifications</h1><p className="mt-2 max-w-xl text-sm text-[#7d8b80]">Control which appointment emails are sent to your customers and test your Resend configuration.</p><section className="mt-5 max-w-3xl rounded-3xl border border-[#e2e9df] bg-white p-4 shadow-[0_20px_70px_rgba(50,75,55,0.05)]"><div className="flex items-start justify-between gap-4"><div><h2 className="text-lg font-semibold">Notification preferences</h2><p className="mt-1 text-sm text-[#8a978d]">Choose which email events are enabled for this business.</p></div><span className="rounded-full bg-[#e8f1e4] px-3 py-1 text-xs font-semibold text-[#4f7d54]">Email</span></div>{loadingSettings ? <p className="mt-4 text-sm text-[#8a978d]">Loading preferences...</p> : <div className="mt-4 space-y-3">{[{ key: "email_booking_confirmation" as const, title: "Booking confirmations", description: "Send an email when a customer successfully books an appointment." }, { key: "email_status_updates" as const, title: "Appointment status updates", description: "Send emails when an appointment is confirmed, cancelled, or rescheduled." }, { key: "email_reminders" as const, title: "Appointment reminders", description: "Send reminder emails before an upcoming appointment." }].map((item) => <label key={item.key} className="flex cursor-pointer items-start justify-between gap-4 rounded-2xl border border-[#edf1ea] p-3"><span><span className="block text-sm font-semibold">{item.title}</span><span className="mt-1 block text-xs leading-5 text-[#8a978d]">{item.description}</span></span><input type="checkbox" checked={settings[item.key]} onChange={(event) => updateSetting(item.key, event.target.checked)} className="mt-1 h-5 w-5 accent-[#527b55]" /></label>)}<label className="block rounded-2xl border border-[#edf1ea] p-3"><span className="block text-sm font-semibold">Reminder timing</span><span className="mt-1 block text-xs leading-5 text-[#8a978d]">How many hours before the appointment should the reminder be sent?</span><select value={settings.reminder_hours} onChange={(event) => updateSetting("reminder_hours", Number(event.target.value))} className="mt-3 w-full rounded-xl border border-[#dfe8dc] bg-white px-3 py-2 text-sm outline-none focus:border-[#719075]" disabled={!settings.email_reminders}>{[1, 2, 6, 12, 24, 48, 72].map((hours) => <option key={hours} value={hours}>{hours} hours before</option>)}</select></label><button onClick={saveSettings} disabled={savingSettings} className="w-full rounded-full bg-[#17221d] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{savingSettings ? "Saving..." : "Save notification preferences"}</button></div>}</section><section className="mt-4 max-w-3xl rounded-3xl border border-[#e2e9df] bg-white p-4 shadow-[0_20px_70px_rgba(50,75,55,0.05)]"><div className="flex items-start gap-3"><div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#e8f1e4] text-lg">✉</div><div><h2 className="text-lg font-semibold">Send test email</h2><p className="mt-1 text-sm text-[#8a978d]">A sample confirmed appointment email will be sent to your authenticated account email.</p></div></div><button onClick={sendTestEmail} disabled={loadingTestEmail} className="mt-4 w-full rounded-full bg-[#17221d] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{loadingTestEmail ? "Sending..." : "Send test email ↗"}</button></section>{message && <div className="mt-4 max-w-3xl rounded-2xl border border-[#cfe3c9] bg-[#eef8ea] px-4 py-3 text-sm text-[#4f7d54]">{message}</div>}{error && <div className="mt-4 max-w-3xl rounded-2xl border border-[#f1c8c8] bg-[#fff0f0] px-4 py-3 text-sm text-[#a53d3d]">{error}</div>}</section></main>;
+  return (
+    <>
+      <PageHeader title="Email settings" description="Choose which emails your customers get." />
+      <Notice notice={notice} />
+      <div className="grid items-start gap-5 lg:grid-cols-[1.4fr_1fr]">
+        <form onSubmit={save} className={cardClass}>
+          <h2 className="text-lg font-semibold">Emails to customers</h2>
+          <div className="mt-4 grid gap-3">
+            {EMAILS.map(([key, title, description]) => (
+              <label key={key} className="flex cursor-pointer items-start justify-between gap-4 rounded-2xl border border-[#e2e9df] p-4">
+                <span><span className="block text-sm font-semibold">{title}</span><span className={`mt-1 block text-sm ${mutedText}`}>{description}</span></span>
+                <input type="checkbox" checked={settings[key]} onChange={(event) => setSettings({ ...settings, [key]: event.target.checked })} className="mt-1 h-5 w-5 shrink-0 accent-[#315c39]" />
+              </label>
+            ))}
+            <label className={labelClass}>Send the reminder
+              <select value={settings.reminder_hours} disabled={!settings.email_reminders} onChange={(event) => setSettings({ ...settings, reminder_hours: Number(event.target.value) })} className={inputClass}>
+                {hours.map((value) => <option key={value} value={value}>{value} {value === 1 ? "hour" : "hours"} before</option>)}
+              </select>
+            </label>
+          </div>
+          <button type="submit" disabled={saving} className={`mt-5 ${primaryButton}`}>Save email settings</button>
+        </form>
+        <section className={cardClass}>
+          <h2 className="text-lg font-semibold">Emails to you</h2>
+          <p className={`mt-2 text-sm ${mutedText}`}>We email <strong className="break-all text-[#17221d]">{ownerEmail}</strong> whenever a customer books, moves or cancels online.</p>
+          <button type="button" disabled={saving} onClick={() => run(async () => (await sendJson(`/api/businesses/${businessId}/notifications/test-email`, "POST")).message)} className={`mt-4 ${secondaryButton}`}>Send me a sample email</button>
+        </section>
+      </div>
+    </>
+  );
 }
