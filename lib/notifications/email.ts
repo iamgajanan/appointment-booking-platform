@@ -21,12 +21,20 @@ type OwnerEmailInput = {
   ownerEmail?: string | null;
   businessName: string;
   customerName: string;
+  /** Shown for new bookings, so the business can get in touch. */
+  customerPhone?: string | null;
+  customerEmail?: string | null;
   serviceName?: string | null;
-  change: "cancelled" | "rescheduled";
+  change: "booked" | "cancelled" | "rescheduled";
   startAt: string;
   previousStartAt?: string;
   timezone?: string | null;
 };
+
+/** Goes in subjects: Gmail stacks emails with the same subject and hides text they repeat, such as the change link. */
+function shortTime(value: string, timezone: string) {
+  return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: timezone }).format(new Date(value));
+}
 
 function escapeHtml(value: string) {
   return value
@@ -82,14 +90,15 @@ export async function sendAppointmentEmail(input: AppointmentEmailInput) {
   const customerName = escapeHtml(input.customerName);
   const businessName = escapeHtml(input.businessName);
   const serviceName = escapeHtml(input.serviceName || "Appointment");
-  const subject = `${input.businessName}: Appointment ${input.status.charAt(0).toUpperCase() + input.status.slice(1)}`;
+  const subject = `${input.businessName}: Appointment ${input.status.charAt(0).toUpperCase() + input.status.slice(1)} – ${shortTime(input.startAt, timezone)}`;
   const intro = input.status === "reminder"
     ? `This is a reminder of your upcoming appointment with <strong>${businessName}</strong>.`
     : input.status === "rescheduled"
       ? `Your appointment with <strong>${businessName}</strong> has been <strong>rescheduled</strong>. The new time is below.`
       : `Your appointment with <strong>${businessName}</strong> is <strong>${escapeHtml(input.status)}</strong>.`;
   const manageLink = input.manageUrl && CHANGEABLE_STATUSES.has(input.status)
-    ? `<p>Need to change it? <a href="${escapeHtml(input.manageUrl)}">Cancel or reschedule</a>. Anyone with this link can change your appointment, so don't forward it.</p>`
+    ? `<p><a href="${escapeHtml(input.manageUrl)}" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#17211b;color:#ffffff;text-decoration:none"><strong>Cancel or reschedule</strong></a></p>
+      <p>Anyone with this link can change your appointment, so don't forward it.</p>`
     : "";
 
   return deliver(input.customerEmail, subject, `
@@ -102,18 +111,26 @@ export async function sendAppointmentEmail(input: AppointmentEmailInput) {
       <p>Thank you for choosing ${businessName}.</p>`);
 }
 
-/** Tells the business that a customer cancelled or moved an appointment themselves. */
+/** Tells the business that a customer booked, cancelled or moved an appointment themselves. */
 export async function sendOwnerChangeEmail(input: OwnerEmailInput) {
   const timezone = input.timezone || DEFAULT_TIMEZONE;
-  const subject = `${input.businessName}: ${input.customerName} ${input.change} an appointment`;
+  const subject = `${input.businessName}: ${input.customerName} ${input.change} an appointment – ${shortTime(input.startAt, timezone)}`;
   const times = input.change === "rescheduled" && input.previousStartAt
     ? `<strong>New time:</strong> ${formatAppointmentTime(input.startAt, timezone)}<br/>
       <strong>Previous time:</strong> ${formatAppointmentTime(input.previousStartAt, timezone)}`
     : `<strong>Time:</strong> ${formatAppointmentTime(input.startAt, timezone)}`;
+  const intro = input.change === "booked"
+    ? "booked an appointment on your booking page."
+    : `${input.change} their appointment using the link in their email.`;
+  const contact = input.change === "booked"
+    ? `<p><strong>Phone:</strong> ${escapeHtml(input.customerPhone || "Not given")}<br/>
+      <strong>Email:</strong> ${escapeHtml(input.customerEmail || "Not given")}</p>`
+    : "";
 
   return deliver(input.ownerEmail, subject, `
-      <p><strong>${escapeHtml(input.customerName)}</strong> ${input.change} their appointment using the link in their email.</p>
+      <p><strong>${escapeHtml(input.customerName)}</strong> ${intro}</p>
       <p><strong>Service:</strong> ${escapeHtml(input.serviceName || "Appointment")}<br/>
       ${times}</p>
+      ${contact}
       <p>Your calendar is already up to date.</p>`);
 }

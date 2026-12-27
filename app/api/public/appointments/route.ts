@@ -3,7 +3,7 @@ import { getManagePath, getManageUrl } from "@/lib/booking/manage-link";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendAppointmentEmail } from "@/lib/notifications/email";
+import { sendAppointmentEmail, sendOwnerChangeEmail } from "@/lib/notifications/email";
 
 const MAX_NAME_LENGTH = 120;
 const MAX_PHONE_LENGTH = 32;
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
     const supabase = createAdminClient();
     const { data: business, error: businessError } = await supabase
       .from("businesses")
-      .select("id, name, timezone")
+      .select("id, name, timezone, owner_id")
       .eq("slug", normalizedSlug)
       .maybeSingle();
 
@@ -145,27 +145,31 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unable to create appointment" }, { status: 400 });
     }
 
-    const { data: notificationSettings } = await supabase
-      .from("business_notification_settings")
-      .select("email_booking_confirmation")
-      .eq("business_id", business.id)
-      .maybeSingle();
+    const [{ data: notificationSettings }, { data: owner }] = await Promise.all([
+      supabase.from("business_notification_settings").select("email_booking_confirmation").eq("business_id", business.id).maybeSingle(),
+      supabase.auth.admin.getUserById(business.owner_id),
+    ]);
 
     const shouldSendBookingConfirmation = notificationSettings?.email_booking_confirmation ?? true;
 
-    if (shouldSendBookingConfirmation && normalizedEmail) {
-      await sendAppointmentEmail({
-        customerName: normalizedName,
-        customerEmail: normalizedEmail,
-        businessName: business.name,
-        serviceName,
-        startAt: start.toISOString(),
-        endAt: end.toISOString(),
-        status: "confirmed",
-        timezone: business.timezone,
-        manageUrl: getManageUrl(appointment.id, request),
-      });
-    }
+    const shared = {
+      businessName: business.name,
+      customerName: normalizedName,
+      customerEmail: normalizedEmail,
+      serviceName,
+      startAt: start.toISOString(),
+      timezone: business.timezone,
+    };
+    await Promise.all([
+      sendOwnerChangeEmail({ ...shared, ownerEmail: owner.user?.email, customerPhone: normalizedPhone, change: "booked" }),
+      shouldSendBookingConfirmation && normalizedEmail &&
+        sendAppointmentEmail({
+          ...shared,
+          endAt: end.toISOString(),
+          status: "confirmed",
+          manageUrl: getManageUrl(appointment.id, request),
+        }),
+    ]);
 
     return NextResponse.json({ appointment, managePath: getManagePath(appointment.id) }, { status: 201 });
   } catch (error) {
