@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
+import { CategoryField } from "@/components/category-field";
+import { describeCategory } from "@/lib/booking/business-type";
 import { createClient } from "@/lib/supabase/client";
 import { BotKey, BusinessWhatsApp } from "./whatsapp-settings";
 
@@ -21,7 +23,6 @@ export type AdminBusiness = {
 const EMPTY_FORM = { name: "", category: "", phone: "", timezone: "Asia/Kolkata", ownerName: "", ownerEmail: "" };
 const FIELDS = [
   ["name", "Business name", "text", true],
-  ["category", "Category", "text", false],
   ["phone", "Business phone", "tel", false],
   ["ownerName", "Owner's name", "text", true],
   ["ownerEmail", "Owner's email", "email", true],
@@ -130,6 +131,7 @@ export default function AdminClient({ email, businesses, botKey }: { email: stri
                   <input type={type} required={required} value={form[field]} onChange={(event) => setForm({ ...form, [field]: event.target.value })} className={inputClass} />
                 </label>
               ))}
+              <CategoryField value={form.category} onChange={(category) => setForm({ ...form, category })} labelClass="grid gap-2 text-xs font-bold text-[#536358]" inputClass={inputClass} />
               <label className="grid gap-2 text-xs font-bold text-[#536358]">
                 Timezone
                 <select value={form.timezone} onChange={(event) => setForm({ ...form, timezone: event.target.value })} className={inputClass}>
@@ -151,7 +153,7 @@ export default function AdminClient({ email, businesses, botKey }: { email: stri
                   <h2 className="text-xl font-semibold">{business.name}</h2>
                   <span className={`rounded-full px-3 py-1 text-xs font-bold ${business.isActive ? "bg-[#edf6e9] text-[#315c39]" : "bg-[#fff3d9] text-[#7a5410]"}`}>{business.isActive ? "Active" : "Paused"}</span>
                 </div>
-                <p className="mt-1 text-sm text-[#66736a]">{business.category || "Service business"}</p>
+                <p className="mt-1 text-sm text-[#66736a]">{describeCategory(business.category)}</p>
                 <p className="mt-4 text-sm">{business.ownerEmail}</p>
                 <p className="mb-6 text-xs text-[#66736a]">{business.ownerHasSignedIn ? "Owner has signed in" : "Owner has not signed in yet"} · WhatsApp {business.whatsAppEnabled ? "on" : "off"}</p>
                 <div className="mt-auto grid gap-2">

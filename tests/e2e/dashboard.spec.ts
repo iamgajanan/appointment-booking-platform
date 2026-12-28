@@ -183,3 +183,20 @@ test("login stays busy until the dashboard opens, and slow screens show a placeh
   await expect(page.getByRole("status", { name: "Loading" })).toBeVisible({ timeout: 700 });
   await expect(page.getByRole("heading", { level: 1, name: "Customers" })).toBeVisible();
 });
+
+test("an owner changes the type of business", async ({ page, request }) => {
+  await request.post(`${SUPABASE_URL}/test/reset`);
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(OWNER.email);
+  await page.getByLabel("Password", { exact: true }).fill(OWNER.password);
+  await page.getByRole("button", { name: /log in/i }).click();
+  await page.waitForURL(/\/dashboard\/business/);
+  await page.goto(`/dashboard/business/${BUSINESS.id}/settings`);
+  await expect(page.getByLabel("Type of business")).toHaveValue("Clinic");
+  await page.getByLabel("Type of business").selectOption("Salon");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(page.getByText(/Check that your services match/)).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/type.png` });
+  await page.goto(`/book/${BUSINESS.slug}`);
+  await expect(page.getByText(/^Salon/)).toBeVisible();
+});

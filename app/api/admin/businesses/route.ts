@@ -38,6 +38,7 @@ export async function POST(request: Request) {
     if (!name || name.length > 120) return NextResponse.json({ error: "Enter a business name of up to 120 characters" }, { status: 400 });
     if (!ownerName || ownerName.length > 120) return NextResponse.json({ error: "Enter the owner's name" }, { status: 400 });
     if (ownerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) return NextResponse.json({ error: "Enter a valid owner email" }, { status: 400 });
+    if (text(body?.category).length > 120) return NextResponse.json({ error: "Type of business is too long" }, { status: 400 });
     if (phone.length > 32) return NextResponse.json({ error: "Phone number is too long" }, { status: 400 });
     if (!isTimezone(timezone)) return NextResponse.json({ error: "Choose a valid timezone" }, { status: 400 });
 

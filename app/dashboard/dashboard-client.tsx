@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { cardClass, EmptyState, mutedText, primaryButton, secondaryButton } from "@/components/dashboard/ui";
 import { CONTACT_EMAIL } from "@/lib/site";
 import { createClient } from "@/lib/supabase/client";
+import { describeCategory } from "@/lib/booking/business-type";
 
 type Business = { id: string; name: string; category: string | null; is_active: boolean };
 type Props = { isAdmin: boolean; email: string; businesses: Business[] };
@@ -40,7 +41,7 @@ export default function DashboardClient({ isAdmin, email, businesses }: Props) {
             {businesses.map((business) => (
               <Link key={business.id} href={`/dashboard/business/${business.id}`} className={`${cardClass} hover:border-[#8cac88]`}>
                 <span className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{business.name}</h2>{!business.is_active && <span className="rounded-full bg-[#fff3d9] px-3 py-1 text-xs font-bold text-[#6f4b0c]">Paused</span>}</span>
-                <span className={`mt-1 block text-sm ${mutedText}`}>{business.category || "Service business"}</span>
+                <span className={`mt-1 block text-sm ${mutedText}`}>{describeCategory(business.category)}</span>
                 <span className="mt-6 block text-sm font-semibold text-[#315c39]">Open dashboard →</span>
               </Link>
             ))}

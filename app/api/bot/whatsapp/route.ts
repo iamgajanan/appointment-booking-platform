@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isCalendarDate, todayIn, toLocal } from "@/lib/booking/availability";
+import { getBookingGuide, getBusinessType, matchService, mustPickService } from "@/lib/booking/business-type";
 import { MAX_NAME_LENGTH } from "@/lib/booking/customer";
 import { changeForCustomer } from "@/lib/booking/customer-change";
 import { loadDaySlots } from "@/lib/booking/day-slots";
@@ -20,6 +21,7 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 type Business = { id: string; owner_id: string; name: string; category: string | null; timezone: string; phone: string | null; address: string | null; is_active: boolean };
+type Service = { id: string; name: string; duration_minutes: number; price: number };
 type Context = { supabase: AdminClient; business: Business; phone: string; body: Record<string, unknown>; request: Request };
 
 /** An answer for the assistant to act on. Refusals are normal answers, so they are not HTTP errors. */
@@ -64,7 +66,9 @@ const ACTIONS = { business: describeBusiness, times: listTimes, book, list: list
 
 async function describeBusiness({ supabase, business }: Context) {
   const today = todayIn(business.timezone);
-  const [hours, closures, settings] = await Promise.all([
+  const type = getBusinessType(business.category || business.name);
+  const [services, hours, closures, settings] = await Promise.all([
+    loadServices(supabase, business.id),
     supabase.from("business_hours").select("day_of_week, start_time, end_time").eq("business_id", business.id).order("start_time"),
     supabase.from("business_closures").select("starts_on, ends_on").eq("business_id", business.id).gte("ends_on", today).order("starts_on").limit(10),
     supabase.from("business_booking_settings").select("appointment_duration_minutes, advance_booking_days, cancellation_notice_hours").eq("business_id", business.id).maybeSingle(),
@@ -81,6 +85,8 @@ async function describeBusiness({ supabase, business }: Context) {
     enabled: true,
     businessName: business.name,
     businessType: business.category ?? "",
+    bookingGuide: getBookingGuide(type, services.length > 0),
+    services: services.map((item) => `${item.name} (${item.duration_minutes} minutes${Number(item.price) > 0 ? `, ₹${Number(item.price).toLocaleString("en-IN")}` : ""})`).join("; "),
     acceptingBookings: business.is_active,
     timezone: business.timezone,
     phone: business.phone ?? "",
@@ -93,8 +99,25 @@ async function describeBusiness({ supabase, business }: Context) {
   });
 }
 
+async function loadServices(supabase: AdminClient, businessId: string): Promise<Service[]> {
+  const { data, error } = await supabase.from("services").select("id, name, duration_minutes, price").eq("business_id", businessId).eq("is_active", true).order("created_at");
+  if (error) throw error;
+  return data;
+}
+
+/** The service the customer asked for, if any, or a refusal when this kind of business needs one from its list. */
+async function chooseService({ supabase, business, body }: Context): Promise<{ service: Service | null; refusal?: NextResponse }> {
+  const services = await loadServices(supabase, business.id);
+  const service = matchService(text(body.reason), services);
+  if (service || !services.length || !mustPickService(getBusinessType(business.category || business.name))) return { service };
+  return {
+    service: null,
+    refusal: refuse("This business only takes bookings for its own services. Ask the customer to choose one, then send its exact name as the reason, for both times and book. Nothing was booked", { services: services.map((item) => item.name) }),
+  };
+}
+
 /** Free times on a date, or why there can be none. */
-async function findTimes({ supabase, business, body }: Context) {
+async function findTimes({ supabase, business, body }: Context, serviceId: string | null) {
   const date = text(body.date);
   if (!isCalendarDate(date)) return { problem: "Send the date as YYYY-MM-DD" };
   const today = todayIn(business.timezone);
@@ -106,20 +129,22 @@ async function findTimes({ supabase, business, body }: Context) {
   const lastDay = addDays(today, settings?.advance_booking_days ?? 30);
   if (date > lastDay) return { problem: `Bookings are open only until ${lastDay}` };
 
-  const { slots, closed } = await loadDaySlots(supabase, business.id, business.timezone, date);
+  const { slots, closed } = await loadDaySlots(supabase, business.id, business.timezone, date, serviceId);
   const times = slots.map((slot) => toTimeInput(toLocal(slot.value, business.timezone).minutes));
   const day = formatDay(date, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   return { date, day, times, slots, problem: closed ? `The business is closed on ${day}` : times.length === 0 ? `No free times on ${day}` : null };
 }
 
 async function listTimes(context: Context) {
-  const found = await findTimes(context);
+  const { service, refusal } = await chooseService(context);
+  if (refusal) return refusal;
+  const found = await findTimes(context, service?.id ?? null);
   return found.problem ? refuse(found.problem) : answer({ date: found.date, day: found.day, freeTimes: found.times });
 }
 
 /** The free slot the customer asked for, or a refusal that offers the nearest ones. */
-async function chooseSlot(context: Context) {
-  const found = await findTimes(context);
+async function chooseSlot(context: Context, serviceId: string | null) {
+  const found = await findTimes(context, serviceId);
   if (found.problem || !found.times) return { refusal: refuse(found.problem ?? "No free times") };
   const time = text(context.body.time);
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { refusal: refuse("Send the time as HH:MM, 24-hour") };
@@ -170,7 +195,9 @@ async function book(context: Context) {
   if (wanted && upcoming.some((item) => Date.parse(item.start_at) === wanted)) return answer({ message: "This customer already has this appointment", ...describeTime(new Date(wanted).toISOString(), business.timezone) });
   if (upcoming.length >= MAX_UPCOMING) return refuse(`This customer already has ${upcoming.length} upcoming appointments. They must contact the business to book more`);
 
-  const { start, refusal } = await chooseSlot(context);
+  const { service, refusal: wrongService } = await chooseService(context);
+  if (wrongService) return wrongService;
+  const { start, refusal } = await chooseSlot(context, service?.id ?? null);
   if (!start) return refusal;
 
   const { data: settings, error: settingsError } = await supabase.from("business_booking_settings").select("appointment_duration_minutes").eq("business_id", business.id).maybeSingle();
@@ -180,12 +207,13 @@ async function book(context: Context) {
     .from("appointments")
     .insert({
       business_id: business.id,
+      service_id: service?.id ?? null,
       customer_name: name,
       customer_phone: `+${phone}`,
       reason,
       source: "whatsapp",
       start_at: startAt,
-      end_at: new Date(start.getTime() + (settings?.appointment_duration_minutes ?? 30) * 60_000).toISOString(),
+      end_at: new Date(start.getTime() + (service?.duration_minutes ?? settings?.appointment_duration_minutes ?? 30) * 60_000).toISOString(),
       status: "confirmed",
     })
     .select("id")
@@ -217,8 +245,9 @@ async function change(context: Context, newStart: Date | null) {
 }
 
 async function move(context: Context) {
-  if (!(await findOwn(context))) return refuse("No such upcoming appointment for this customer. List their appointments first");
-  const { start, refusal } = await chooseSlot(context);
+  const own = await findOwn(context);
+  if (!own) return refuse("No such upcoming appointment for this customer. List their appointments first");
+  const { start, refusal } = await chooseSlot(context, own.appointment.service_id);
   return start ? change(context, start) : refusal;
 }
 

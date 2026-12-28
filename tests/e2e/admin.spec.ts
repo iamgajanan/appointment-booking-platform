@@ -24,6 +24,8 @@ test("an admin adds a business and its owner sets a password and signs in", asyn
   await expect(page).toHaveURL(/\/admin$/);
   await page.getByRole("button", { name: "+ Add business" }).click();
   await page.getByLabel("Business name").fill("Meera Dental");
+  await page.getByLabel("Type of business").selectOption("Other");
+  await page.getByLabel("What kind of business?").fill("Yoga studio");
   await page.getByLabel("Owner's name").fill("Meera");
   await page.getByLabel("Owner's email").fill("meera@example.com");
   await page.getByRole("button", { name: "Add and send invitation" }).click();

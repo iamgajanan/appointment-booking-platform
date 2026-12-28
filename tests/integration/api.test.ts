@@ -721,6 +721,31 @@ describe("POST /api/bot/whatsapp", () => {
     expect(await ask("cancel", { appointmentId })).toMatchObject({ ok: false });
   });
 
+  it("books only a salon's own services, each with its own length", async () => {
+    await supabase.db.query("update businesses set category = 'Salon' where id = $1", [BUSINESS.id]);
+    await supabase.db.query("insert into services (business_id, name, duration_minutes, price) values ($1, 'Hair colour', 120, 2500)", [BUSINESS.id]);
+    expect(await ask("business")).toMatchObject({ bookingGuide: expect.stringMatching(/salon/), services: expect.stringMatching(/Hair colour \(120 minutes, ₹2,500\)/) });
+    for (const reason of ["headache", ""]) {
+      expect(await ask("times", { date: day, reason })).toMatchObject({ ok: false, services: expect.arrayContaining(["Hair colour"]) });
+      expect(await ask("book", { ...booking, reason })).toMatchObject({ ok: false });
+    }
+    expect((await supabase.db.query("select 1 from appointments")).rows).toHaveLength(0);
+
+    // Open until 17:00, so two hours can start at 15:00 at the latest.
+    const { freeTimes } = await ask("times", { date: day, reason: "Hair colour" });
+    expect(freeTimes.at(-1)).toBe("15:00");
+    const { appointmentId } = await ask("book", { ...booking, reason: "hair colour - brown" });
+    expect(await ask("move", { appointmentId, date: day, time: "16:00" })).toMatchObject({ ok: false });
+    expect(await ask("move", { appointmentId, date: day, time: "13:00" })).toMatchObject({ ok: true });
+    const { rows } = await supabase.db.query("select reason, service_id is not null as linked, extract(epoch from end_at - start_at)::int / 60 as minutes from appointments");
+    expect(rows).toEqual([{ reason: "hair colour - brown", linked: true, minutes: 120 }]);
+  });
+
+  it("takes a clinic's type from its name until one is chosen", async () => {
+    await supabase.db.query("update businesses set category = null, name = 'ABC Clinic' where id = $1", [BUSINESS.id]);
+    expect(await ask("book", booking)).toMatchObject({ ok: true });
+  });
+
   it("cannot reach another business's appointments, and limits how many one patient holds", async () => {
     await supabase.db.query("update businesses set whatsapp_enabled = true, whatsapp_instance = 'other' where id = $1", [OTHER_BUSINESS.id]);
     const { appointmentId } = await ask("book", booking);

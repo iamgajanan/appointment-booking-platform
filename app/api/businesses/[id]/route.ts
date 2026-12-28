@@ -22,6 +22,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   };
 
   if (!updates.name || updates.name.length > 120) return NextResponse.json({ error: "Business name is required and must be at most 120 characters" }, { status: 400 });
+  if (updates.category && updates.category.length > 120) return NextResponse.json({ error: "Type of business is too long" }, { status: 400 });
   if (updates.phone && updates.phone.length > 32) return NextResponse.json({ error: "Phone number is too long" }, { status: 400 });
   if (updates.whatsapp_number && updates.whatsapp_number.length > 32) return NextResponse.json({ error: "WhatsApp number is too long" }, { status: 400 });
   if (updates.description && updates.description.length > 2000) return NextResponse.json({ error: "Description is too long" }, { status: 400 });
