@@ -25,6 +25,7 @@ Configure production values in the hosting provider's encrypted environment sett
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY` where server-side operations require it
 - `RESEND_API_KEY`
+- `EVOLUTION_API_URL`, `EVOLUTION_API_KEY` (the global key, secret) and `WHATSAPP_WEBHOOK_URL`: only needed for WhatsApp booking
 - `RESEND_FROM_EMAIL`
 - `CRON_SECRET`
 - `NEXT_PUBLIC_SENTRY_DSN` for error reporting (optional)

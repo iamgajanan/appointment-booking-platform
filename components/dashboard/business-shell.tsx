@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, CalendarBlank, Clock, House, List, ListChecks, SignOut, Storefront, Tag, Users, X } from "@phosphor-icons/react";
+import { Bell, CalendarBlank, Clock, House, List, ListChecks, SignOut, Storefront, Tag, Users, WhatsappLogo, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useRef } from "react";
@@ -13,6 +13,7 @@ const SECTIONS = [
   { path: "/customers", label: "Customers", icon: Users },
   { path: "/services", label: "Services", icon: Tag },
   { path: "/hours", label: "Hours and holidays", icon: Clock },
+  { path: "/whatsapp", label: "WhatsApp", icon: WhatsappLogo },
   { path: "/notifications", label: "Email settings", icon: Bell },
   { path: "/settings", label: "Business profile", icon: Storefront },
 ];

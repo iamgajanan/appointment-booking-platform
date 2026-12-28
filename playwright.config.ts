@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
-import { ANON_KEY, SERVICE_ROLE_KEY } from "./tests/support/fixtures.mjs";
-import { APP_URL, SUPABASE_URL } from "./tests/e2e/urls";
+import { ANON_KEY, EVOLUTION_KEY, SERVICE_ROLE_KEY } from "./tests/support/fixtures.mjs";
+import { APP_URL, EVOLUTION_URL, SUPABASE_URL } from "./tests/e2e/urls";
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -16,6 +16,11 @@ export default defineConfig({
   ],
   webServer: [
     {
+      command: "node tests/support/evolution-server.mjs",
+      url: `${EVOLUTION_URL}/health`,
+      env: { PORT: new URL(EVOLUTION_URL).port },
+    },
+    {
       command: "node tests/support/supabase-server.mjs",
       url: `${SUPABASE_URL}/health`,
       env: { PORT: new URL(SUPABASE_URL).port },
@@ -29,6 +34,9 @@ export default defineConfig({
         NEXT_PUBLIC_SUPABASE_URL: SUPABASE_URL,
         NEXT_PUBLIC_SUPABASE_ANON_KEY: ANON_KEY,
         SUPABASE_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY,
+        EVOLUTION_API_URL: EVOLUTION_URL,
+        EVOLUTION_API_KEY: EVOLUTION_KEY,
+        WHATSAPP_WEBHOOK_URL: "http://127.0.0.1:9/webhook",
         // Never send real email, reports or counters from a developer's own .env.local.
         RESEND_API_KEY: "",
         NEXT_PUBLIC_SENTRY_DSN: "",

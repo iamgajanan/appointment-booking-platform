@@ -26,6 +26,7 @@ const requiredPaths = [
   "app/dashboard/business/[id]/notifications/page.tsx",
   "app/dashboard/business/[id]/services/page.tsx",
   "app/dashboard/business/[id]/hours/page.tsx",
+  "app/dashboard/business/[id]/whatsapp/page.tsx",
 ];
 for (const path of requiredPaths) {
   check(`10B operational screen exists: ${path}`, await exists(path), "Required operational screen must remain present.");

@@ -3,7 +3,7 @@ import { ADMIN, BUSINESS, indiaDate, indiaTime, OTHER_BUSINESS, OWNER, SERVICE }
 import { SUPABASE_URL } from "./urls";
 
 const base = `/dashboard/business/${BUSINESS.id}`;
-const SCREENS = ["", "/calendar", "/appointments", "/customers", "/services", "/hours", "/notifications", "/settings"];
+const SCREENS = ["", "/calendar", "/appointments", "/customers", "/services", "/hours", "/whatsapp", "/notifications", "/settings"];
 
 test.beforeEach(async ({ request }) => {
   await request.post(`${SUPABASE_URL}/test/reset`);

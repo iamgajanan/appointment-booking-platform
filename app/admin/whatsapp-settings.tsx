@@ -10,7 +10,7 @@ type BusinessProps = { business: AdminBusiness; onSaved: (message: string) => vo
 
 export function BusinessWhatsApp({ business, onSaved, onClose }: BusinessProps) {
   const [enabled, setEnabled] = useState(business.whatsAppEnabled);
-  const [instance, setInstance] = useState(business.whatsAppInstance ?? "");
+  const [instance, setInstance] = useState(business.whatsAppInstance?.startsWith("appointly-") ? "" : business.whatsAppInstance ?? "");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<NoticeState>(null);
 
@@ -34,8 +34,8 @@ export function BusinessWhatsApp({ business, onSaved, onClose }: BusinessProps) 
           Customers can book on WhatsApp
           <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} className="h-5 w-5 accent-[#315c39]" />
         </label>
-        <label className={labelClass}>Evolution instance name<input required={enabled} maxLength={100} autoCapitalize="none" autoComplete="off" value={instance} onChange={(event) => setInstance(event.target.value)} className={inputClass} /></label>
-        <p className={`text-sm ${mutedText}`}>Type it exactly as it appears in Evolution. Each business needs its own instance and WhatsApp number. When this is off, the assistant does not reply.</p>
+        <label className={labelClass}>Existing Evolution instance (optional)<input maxLength={100} autoCapitalize="none" autoComplete="off" value={instance} onChange={(event) => setInstance(event.target.value)} className={inputClass} /></label>
+        <p className={`text-sm ${mutedText}`}>Leave this empty: the owner connects their own number from the WhatsApp page in their dashboard. Fill it in only for a number you set up in Evolution yourself. Turning WhatsApp off disconnects a number the owner connected.</p>
         <Notice notice={notice} />
         <button type="submit" disabled={saving} className={primaryButton}>{saving ? "Saving…" : "Save"}</button>
       </form>

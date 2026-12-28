@@ -197,7 +197,7 @@ async function book(context: Context) {
 
   const { data: owner } = await supabase.auth.admin.getUserById(business.owner_id);
   await sendOwnerChangeEmail({ ownerEmail: owner.user?.email, businessName: business.name, customerName: name, customerPhone: `+${phone}`, serviceName: reason, change: "booked", via: "whatsapp", startAt, timezone: business.timezone });
-  return answer({ message: "Booked", appointmentId: appointment.id, ...describeTime(startAt, business.timezone) });
+  return answer({ message: `Booked at ${business.name}`, appointmentId: appointment.id, ...describeTime(startAt, business.timezone) });
 }
 
 /** The appointment to change, only when it belongs to this customer. */
