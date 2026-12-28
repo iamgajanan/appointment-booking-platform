@@ -99,7 +99,7 @@ test("an admin turns on WhatsApp, and a WhatsApp booking shows its reason in the
   const card = page.locator("article", { has: page.getByRole("heading", { name: BUSINESS.name }) });
   await card.getByRole("button", { name: "WhatsApp booking" }).click();
   await page.getByLabel("Customers can book on WhatsApp").check();
-  await page.getByLabel("Evolution instance name").fill("asha-clinic");
+  await page.getByLabel(/Existing Evolution instance/).fill("asha-clinic");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(card.getByText(/WhatsApp on/)).toBeVisible();
 

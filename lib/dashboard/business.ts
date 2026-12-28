@@ -10,7 +10,7 @@ export const requireOwnedBusiness = cache(async (id: string) => {
 
   const { data: business } = await supabase
     .from("businesses")
-    .select("id, name, slug, category, timezone, phone, whatsapp_number, address, description, is_active")
+    .select("id, name, slug, category, timezone, phone, whatsapp_number, address, description, is_active, whatsapp_enabled")
     .eq("id", id)
     .eq("owner_id", user.id)
     .maybeSingle();

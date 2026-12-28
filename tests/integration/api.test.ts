@@ -597,7 +597,6 @@ describe("platform admin APIs", () => {
   it("set up WhatsApp for one business per instance", async () => {
     await signIn(ADMIN);
     const set = (whatsApp: object, id = BUSINESS.id) => setBusinessActive(request({ whatsApp }), params(id));
-    expect((await set({ enabled: true, instance: " " })).status).toBe(400);
     expect((await set({ enabled: "yes", instance: "clinic" })).status).toBe(400);
     expect((await set({ enabled: true, instance: " clinic " })).status).toBe(200);
     expect((await set({ enabled: true, instance: "clinic" }, OTHER_BUSINESS.id)).status).toBe(409);
@@ -667,7 +666,7 @@ describe("POST /api/bot/whatsapp", () => {
     const times = await ask("times", { date: day });
     expect(times.freeTimes).toContain("10:00");
     expect(await ask("book", { ...booking, reason: " " })).toMatchObject({ ok: false });
-    expect(await ask("book", booking)).toMatchObject({ ok: true, message: "Booked", time: expect.stringMatching(/10:00/) });
+    expect(await ask("book", booking)).toMatchObject({ ok: true, message: `Booked at ${BUSINESS.name}`, time: expect.stringMatching(/10:00/) });
     const { rows } = await supabase.db.query("select customer_name, customer_phone, reason, source, service_id, start_at from appointments");
     expect(rows).toEqual([{ customer_name: "Asha Rao", customer_phone: `+${PATIENT}`, reason: booking.reason, source: "whatsapp", service_id: null, start_at: new Date(indiaTime(day, "10:00")) }]);
     expect(sendOwnerEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ownerEmail: OWNER.email, change: "booked", via: "whatsapp", serviceName: booking.reason }));

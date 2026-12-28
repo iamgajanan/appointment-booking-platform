@@ -16,6 +16,8 @@ export const RATE_LIMITS = {
   passwordResetPerEmail: { name: "password-reset-email", limit: 3, windowSeconds: 3600 },
   /** Counted per WhatsApp customer: every request comes from the same assistant. */
   whatsAppCustomer: { name: "whatsapp-customer", limit: 60, windowSeconds: 600 },
+  /** Counted per business. Each attempt opens a new WhatsApp connection. */
+  whatsAppConnect: { name: "whatsapp-connect", limit: 8, windowSeconds: 600 },
   publicAvailability: { name: "public-availability", limit: 120, windowSeconds: 60 },
 } satisfies Record<string, Policy>;
 

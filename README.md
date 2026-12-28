@@ -177,6 +177,10 @@ Required values:
 ```env
 RESEND_API_KEY=your_resend_api_key
 RESEND_FROM_EMAIL=your_verified_sender_email
+# Optional: lets businesses connect their own WhatsApp number
+EVOLUTION_API_URL=https://your-evolution-server
+EVOLUTION_API_KEY=your_evolution_global_api_key
+WHATSAPP_WEBHOOK_URL=https://your-n8n-server/webhook/your-path
 ```
 
 Before production use:
