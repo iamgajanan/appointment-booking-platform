@@ -24,7 +24,7 @@ export default function PrivacyPage() {
       <h2>What we use it for</h2>
       <ul>
         <li>Taking, showing, changing and cancelling appointments</li>
-        <li>Sending confirmations, changes and reminders by email</li>
+        <li>Sending confirmations, changes and reminders by email, and on WhatsApp if the business uses it</li>
         <li>Signing you in and keeping accounts separate</li>
         <li>Finding faults and stopping misuse</li>
       </ul>
@@ -38,10 +38,10 @@ export default function PrivacyPage() {
         <li><strong>Supabase</strong> stores accounts and appointments, on servers in Mumbai, India</li>
         <li><strong>Vercel</strong> runs the website, and may process requests in the United States and other countries.</li>
         <li><strong>Resend</strong> delivers our emails, so it handles your email address and the appointment details in the message</li>
-        <li><strong>WhatsApp and OpenAI</strong> handle your messages when you book through a business&apos;s WhatsApp assistant, including the reason you give for your visit</li>
+        <li><strong>WhatsApp and OpenAI</strong> handle your messages when you book through a business&apos;s WhatsApp assistant, including the reason you give for your visit. If the business uses WhatsApp, it also carries your confirmations, changes and reminders, even when you booked on the website</li>
         <li><strong>Sentry</strong> receives error reports in the United States. We remove names, contact details and form contents before sending them</li>
       </ul>
-      <p>These services also keep technical logs, which can include your internet (IP) address. To stop misuse, we count requests from each address, using only a scrambled version of it over periods of up to ten minutes.</p>
+      <p>These services also keep technical logs, which can include your internet (IP) address. To stop misuse, we count requests from each address, using only a scrambled version of it over periods of up to an hour.</p>
 
       <h2>How long we keep it</h2>
       <p>We keep appointments and account details until the business deletes them or someone asks us to. Nothing is deleted automatically at the moment. Copies in backups can last a little longer.</p>

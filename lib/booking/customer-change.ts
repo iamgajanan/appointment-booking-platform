@@ -3,6 +3,7 @@ import { getManageUrl } from "@/lib/booking/manage-link";
 import { type loadManagedAppointment, resetReminder } from "@/lib/booking/managed-appointment";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { sendAppointmentEmail, sendOwnerChangeEmail } from "@/lib/notifications/email";
+import { sendAppointmentWhatsApp } from "@/lib/notifications/whatsapp";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
 const BLOCK_MESSAGES: Record<ChangeBlock, string> = {
@@ -22,7 +23,7 @@ type Change = {
 };
 type Changed = { start_at: string; end_at: string; status: string };
 
-/** Moves or cancels an appointment for its customer, under the business's rules, and tells both sides by email. */
+/** Moves or cancels an appointment for its customer, under the business's rules, and tells both sides. */
 export async function changeForCustomer({ supabase, managed, newStart, via, request }: Change): Promise<{ appointment: Changed } | { error: string; status: number }> {
   const { appointment, business, timezone, serviceName } = managed;
   const block = getChangeBlock(appointment, managed.noticeHours);
@@ -62,9 +63,10 @@ export async function changeForCustomer({ supabase, managed, newStart, via, requ
     supabase.auth.admin.getUserById(business.owner_id),
   ]);
   const shared = { businessName: business.name, customerName: appointment.customer_name, serviceName, timezone, startAt: updated.start_at };
+  const tellCustomer = notifications?.email_status_updates ?? true;
   await Promise.all([
     sendOwnerChangeEmail({ ...shared, ownerEmail: owner.user?.email, change, via, previousStartAt: appointment.start_at }),
-    (notifications?.email_status_updates ?? true) &&
+    tellCustomer &&
       sendAppointmentEmail({
         ...shared,
         customerEmail: appointment.customer_email,
@@ -72,6 +74,8 @@ export async function changeForCustomer({ supabase, managed, newStart, via, requ
         status: change,
         manageUrl: getManageUrl(appointment.id, request),
       }),
+    // On WhatsApp the assistant has just answered them in the chat.
+    tellCustomer && via === "website" && sendAppointmentWhatsApp({ ...shared, business, customerPhone: appointment.customer_phone, status: change, request }),
   ]);
   return { appointment: { start_at: updated.start_at, end_at: updated.end_at, status: updated.status } };
 }

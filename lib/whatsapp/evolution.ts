@@ -6,6 +6,8 @@ import { randomUUID } from "node:crypto";
  */
 const MANAGED_PREFIX = "appointly-";
 const TIMEOUT_MS = 25_000;
+/** Shorter for messages, because someone is waiting for their booking to finish. */
+const SEND_TIMEOUT_MS = 8_000;
 
 export type WhatsAppStatus =
   | { state: "disconnected" }
@@ -13,9 +15,13 @@ export type WhatsAppStatus =
   | { state: "connected"; number: string | null };
 
 export class EvolutionError extends Error {
-  constructor(readonly status: number) {
+  /** The person written to has no WhatsApp. */
+  readonly noAccount: boolean;
+  constructor(readonly status: number, answer: unknown) {
     // Only the status: Evolution's messages can contain phone numbers.
     super(`Evolution returned HTTP ${status}`);
+    const detail = (answer as { response?: { message?: unknown } } | null)?.response?.message;
+    this.noAccount = status === 400 && Array.isArray(detail) && detail.some((item) => item?.exists === false);
   }
 }
 
@@ -32,7 +38,7 @@ export const isEvolutionConfigured = () => getConfig() !== null;
 export const newInstanceName = () => `${MANAGED_PREFIX}${randomUUID()}`;
 export const isManagedInstance = (name: string | null) => Boolean(name?.startsWith(MANAGED_PREFIX));
 
-async function call(path: string, method = "GET", body?: object) {
+async function call(path: string, method = "GET", body?: object, timeout = TIMEOUT_MS) {
   const config = getConfig();
   if (!config) throw new Error("Evolution is not configured");
   const response = await fetch(`${config.url}${path}`, {
@@ -40,9 +46,9 @@ async function call(path: string, method = "GET", body?: object) {
     headers: { apikey: config.apiKey, "Content-Type": "application/json" },
     body: body && JSON.stringify(body),
     cache: "no-store",
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeout),
   });
-  if (!response.ok) throw new EvolutionError(response.status);
+  if (!response.ok) throw new EvolutionError(response.status, await response.json().catch(() => null));
   return response.json();
 }
 
@@ -96,5 +102,16 @@ export async function disconnectWhatsApp(instance: string) {
   } catch (error) {
     // Already gone, or already signed out.
     if (!(error instanceof EvolutionError && (error.status === 404 || error.status === 400))) throw error;
+  }
+}
+
+/** Sends a message from the business's number. False means the person has no WhatsApp. */
+export async function sendWhatsAppText(instance: string, number: string, text: string) {
+  try {
+    await call(`/message/sendText/${encodeURIComponent(instance)}`, "POST", { number, text, linkPreview: false }, SEND_TIMEOUT_MS);
+    return true;
+  } catch (error) {
+    if (error instanceof EvolutionError && error.noAccount) return false;
+    throw error;
   }
 }

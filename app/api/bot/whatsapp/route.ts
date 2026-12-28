@@ -19,7 +19,7 @@ const MAX_UPCOMING = 5;
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 type AdminClient = ReturnType<typeof createAdminClient>;
-type Business = { id: string; owner_id: string; name: string; timezone: string; phone: string | null; address: string | null; is_active: boolean };
+type Business = { id: string; owner_id: string; name: string; category: string | null; timezone: string; phone: string | null; address: string | null; is_active: boolean };
 type Context = { supabase: AdminClient; business: Business; phone: string; body: Record<string, unknown>; request: Request };
 
 /** An answer for the assistant to act on. Refusals are normal answers, so they are not HTTP errors. */
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
 
     const { data: business, error } = await supabase
       .from("businesses")
-      .select("id, owner_id, name, timezone, phone, address, is_active")
+      .select("id, owner_id, name, category, timezone, phone, address, is_active")
       .eq("whatsapp_instance", instance)
       .eq("whatsapp_enabled", true)
       .maybeSingle();
@@ -80,6 +80,7 @@ async function describeBusiness({ supabase, business }: Context) {
   return answer({
     enabled: true,
     businessName: business.name,
+    businessType: business.category ?? "",
     acceptingBookings: business.is_active,
     timezone: business.timezone,
     phone: business.phone ?? "",

@@ -18,6 +18,8 @@ export const RATE_LIMITS = {
   whatsAppCustomer: { name: "whatsapp-customer", limit: 60, windowSeconds: 600 },
   /** Counted per business. Each attempt opens a new WhatsApp connection. */
   whatsAppConnect: { name: "whatsapp-connect", limit: 8, windowSeconds: 600 },
+  /** Counted per business and customer number, so nobody's phone can be flooded from a booking page. */
+  whatsAppNotice: { name: "whatsapp-notice", limit: 6, windowSeconds: 3600 },
   publicAvailability: { name: "public-availability", limit: 120, windowSeconds: 60 },
 } satisfies Record<string, Policy>;
 

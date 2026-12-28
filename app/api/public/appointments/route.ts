@@ -5,6 +5,7 @@ import { reportFailure } from "@/lib/monitoring/report-failure";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendAppointmentEmail, sendOwnerChangeEmail } from "@/lib/notifications/email";
+import { sendAppointmentWhatsApp } from "@/lib/notifications/whatsapp";
 
 function isValidDate(value: unknown): value is string {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
     const supabase = createAdminClient();
     const { data: business, error: businessError } = await supabase
       .from("businesses")
-      .select("id, name, timezone, owner_id")
+      .select("id, name, timezone, owner_id, whatsapp_enabled, whatsapp_instance")
       .eq("slug", normalizedSlug)
       .maybeSingle();
 
@@ -156,6 +157,7 @@ export async function POST(request: Request) {
           status: "confirmed",
           manageUrl: getManageUrl(appointment.id, request),
         }),
+      shouldSendBookingConfirmation && sendAppointmentWhatsApp({ ...shared, business, customerPhone: normalizedPhone, status: "confirmed", request }),
     ]);
 
     return NextResponse.json({ appointment, managePath: getManagePath(appointment.id) }, { status: 201 });

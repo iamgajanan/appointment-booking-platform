@@ -14,7 +14,7 @@ const SECTIONS = [
   { path: "/services", label: "Services", icon: Tag },
   { path: "/hours", label: "Hours and holidays", icon: Clock },
   { path: "/whatsapp", label: "WhatsApp", icon: WhatsappLogo },
-  { path: "/notifications", label: "Email settings", icon: Bell },
+  { path: "/notifications", label: "Notifications", icon: Bell },
   { path: "/settings", label: "Business profile", icon: Storefront },
 ];
 

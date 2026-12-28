@@ -32,7 +32,7 @@ test("the sidebar reaches every screen", async ({ page }) => {
   const menu = page.getByRole("navigation", { name: "Business" });
   const screens: [string, string | RegExp][] = [
     ["Appointments", "Appointments"], ["Customers", "Customers"], ["Services", "Services"], ["Hours and holidays", "Hours and holidays"],
-    ["Email settings", "Email settings"], ["Business profile", "Business profile"], ["Calendar", /\d+ \w+ – \d+ \w+ \d{4}/],
+    ["Notifications", "Notifications"], ["Business profile", "Business profile"], ["Calendar", /\d+ \w+ – \d+ \w+ \d{4}/],
   ];
   for (const [link, heading] of screens) {
     await menu.getByRole("link", { name: link }).click();

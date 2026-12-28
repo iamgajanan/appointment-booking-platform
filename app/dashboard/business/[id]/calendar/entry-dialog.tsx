@@ -27,8 +27,8 @@ export default function EntryDialog({ services, onClose, ...form }: Props) {
 
 function BookingForm({ businessId, timezone, start, services, onSaved }: FormProps & { services: Service[] }) {
   const [form, setForm] = useState({ serviceId: services[0]?.id ?? "", date: start.date, time: toTimeInput(start.minutes), customerName: "", customerPhone: "", customerEmail: "" });
-  const { saving, save, refusal, reset, fail } = useOwnerRequest<{ appointment: { start_at: string }; emailSent: boolean }>(`/api/businesses/${businessId}/appointments`, "POST", ({ appointment, emailSent }) =>
-    onSaved(`${form.customerName.trim()} is booked for ${formatDateTime(appointment.start_at, timezone)}.${emailSent ? " We emailed them." : ""}`));
+  const { saving, save, refusal, reset, fail } = useOwnerRequest<{ appointment: { start_at: string }; emailSent: boolean; whatsAppSent: boolean }>(`/api/businesses/${businessId}/appointments`, "POST", ({ appointment, emailSent, whatsAppSent }) =>
+    onSaved(`${form.customerName.trim()} is booked for ${formatDateTime(appointment.start_at, timezone)}.${emailSent && whatsAppSent ? " We told them by email and WhatsApp." : emailSent ? " We emailed them." : whatsAppSent ? " We told them on WhatsApp." : ""}`));
 
   function set(field: keyof typeof form, value: string) {
     setForm({ ...form, [field]: value });
