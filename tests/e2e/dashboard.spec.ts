@@ -195,8 +195,15 @@ test("an owner changes the type of business", async ({ page, request }) => {
   await expect(page.getByLabel("Type of business")).toHaveValue("Clinic");
   await page.getByLabel("Type of business").selectOption("Salon");
   await page.getByRole("button", { name: "Save profile" }).click();
-  await expect(page.getByText(/Check that your services match/)).toBeVisible();
+  await expect(page.getByText(/Now open Services/)).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/type.png` });
+  await page.goto(`/dashboard/business/${BUSINESS.id}/services`);
+  await page.getByRole("button", { name: "Use common services" }).click();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/common.png` });
+  await page.getByRole("button", { name: "Add these and hide my others" }).click();
+  await expect(page.getByText(/Services updated/)).toBeVisible();
+  await expect(page.locator("article", { hasText: SERVICE.name }).getByText("Hidden")).toBeVisible();
   await page.goto(`/book/${BUSINESS.slug}`);
   await expect(page.getByText(/^Salon/)).toBeVisible();
+  await expect(page.getByLabel("Choose service").locator("option")).toHaveText(["Haircut", "Hair spa", "Hair colour", "Facial"]);
 });

@@ -66,7 +66,6 @@ const ACTIONS = { business: describeBusiness, times: listTimes, book, list: list
 
 async function describeBusiness({ supabase, business }: Context) {
   const today = todayIn(business.timezone);
-  const type = getBusinessType(business.category || business.name);
   const [services, hours, closures, settings] = await Promise.all([
     loadServices(supabase, business.id),
     supabase.from("business_hours").select("day_of_week, start_time, end_time").eq("business_id", business.id).order("start_time"),
@@ -85,7 +84,7 @@ async function describeBusiness({ supabase, business }: Context) {
     enabled: true,
     businessName: business.name,
     businessType: business.category ?? "",
-    bookingGuide: getBookingGuide(type, services.length > 0),
+    bookingGuide: getBookingGuide(getBusinessType(business.category || business.name), services.length > 0, business.category),
     services: services.map((item) => `${item.name} (${item.duration_minutes} minutes${Number(item.price) > 0 ? `, ₹${Number(item.price).toLocaleString("en-IN")}` : ""})`).join("; "),
     acceptingBookings: business.is_active,
     timezone: business.timezone,
