@@ -24,6 +24,7 @@ test("an admin adds a business and its owner sets a password and signs in", asyn
   await expect(page).toHaveURL(/\/admin$/);
   await page.getByRole("button", { name: "+ Add business" }).click();
   await page.getByLabel("Business name").fill("Meera Dental");
+  await page.getByRole("combobox", { name: /^Plan/ }).selectOption("Messages");
   await page.getByLabel("Type of business").selectOption("Other");
   await page.getByLabel("What kind of business?").fill("Yoga studio");
   await page.getByLabel("Owner's name").fill("Meera");
@@ -90,7 +91,7 @@ test("the admin page works on a phone", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test("an admin turns on WhatsApp, and a WhatsApp booking shows its reason in the calendar", async ({ page, browser }) => {
+test("an admin sets the plan, and a WhatsApp booking shows its reason in the calendar", async ({ page, browser }) => {
   await signIn(page, ADMIN);
   await page.getByRole("button", { name: "Create key" }).click();
   const key = await page.getByText(/^Bearer apw_/).textContent();
@@ -99,11 +100,13 @@ test("an admin turns on WhatsApp, and a WhatsApp booking shows its reason in the
   await expect(page.getByText("It has not been used yet.")).toBeVisible();
 
   const card = page.locator("article", { has: page.getByRole("heading", { name: BUSINESS.name }) });
-  await card.getByRole("button", { name: "WhatsApp booking" }).click();
-  await page.getByLabel("Customers can book on WhatsApp").check();
+  await card.getByRole("button", { name: "Change plan" }).click();
+  await page.getByRole("radio", { name: "AI Agent" }).check();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/plan.png` });
+  await page.getByText("Use a number I set up in Evolution").click();
   await page.getByLabel(/Existing Evolution instance/).fill("asha-clinic");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(card.getByText(/WhatsApp on/)).toBeVisible();
+  await expect(card.getByText(/AI Agent plan/)).toBeVisible();
 
   const day = indiaDate(3);
   const response = await page.request.post("/api/bot/whatsapp", {

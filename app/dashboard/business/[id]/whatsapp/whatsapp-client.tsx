@@ -10,7 +10,7 @@ const POLL_MS = 4_000;
 /** WhatsApp drops the connection for a few seconds right after a scan, so one "disconnected" is not the end. */
 const MAX_DROPS = 5;
 
-export default function WhatsAppClient({ businessId, businessName }: { businessId: string; businessName: string }) {
+export default function WhatsAppClient({ businessId, businessName, aiOn }: { businessId: string; businessName: string; aiOn: boolean }) {
   const url = `/api/businesses/${businessId}/whatsapp`;
   const [status, setStatus] = useState<WhatsAppStatus | null>(null);
   const [method, setMethod] = useState<"qr" | "code">("qr");
@@ -59,7 +59,7 @@ export default function WhatsAppClient({ businessId, businessName }: { businessI
   }
 
   function disconnect() {
-    if (!window.confirm("Disconnect this number? The assistant stops replying at once. Appointments already booked stay.")) return;
+    if (!window.confirm("Disconnect this number? WhatsApp messages stop at once. Appointments already booked stay.")) return;
     setStarted(false);
     void run(() => sendJson(url, "DELETE"), "Number disconnected.");
   }
@@ -77,7 +77,7 @@ export default function WhatsAppClient({ businessId, businessName }: { businessI
         <section className={cardClass}>
           <span className="rounded-full bg-[#e8f1e4] px-3 py-1 text-xs font-bold text-[#315c39]">Connected</span>
           <h2 className="mt-4 text-2xl font-semibold">{status.number ?? "Your number"}</h2>
-          <p className={`mt-2 text-sm ${mutedText}`}>The assistant replies to messages here as {businessName}. Bookings appear in your calendar with the customer&apos;s reason.</p>
+          <p className={`mt-2 text-sm ${mutedText}`}>{aiOn ? `The assistant replies to messages here as ${businessName}. Bookings appear in your calendar with the customer's reason.` : "Confirmations and reminders go out from this number. You answer messages yourself."}</p>
           <p className={`mt-2 text-sm ${mutedText}`}>Keep WhatsApp installed on that phone, and open it at least once every two weeks to stay connected.</p>
           <button type="button" disabled={saving} onClick={disconnect} className={`mt-5 ${secondaryButton} !text-[#9b3232]`}>{saving ? "Disconnecting…" : "Disconnect"}</button>
         </section>
@@ -91,7 +91,7 @@ export default function WhatsAppClient({ businessId, businessName }: { businessI
       {status.state === "connecting" ? <LinkSteps status={status} saving={saving} onCancel={() => { setStarted(false); void run(() => sendJson(url, "DELETE")); }} /> : (
         <form onSubmit={connect} className={cardClass}>
           <h2 className="text-lg font-semibold">Connect your number</h2>
-          <p className="mt-3 rounded-2xl bg-[#fff6e0] px-4 py-3 text-sm text-[#6f4b0c]"><strong>Use a number only for this business.</strong> The assistant replies to everyone who messages it, including friends and family.</p>
+          <p className="mt-3 rounded-2xl bg-[#fff6e0] px-4 py-3 text-sm text-[#6f4b0c]"><strong>Use a number only for this business.</strong> {aiOn ? "The assistant replies to everyone who messages it, including friends and family." : "Customers will get their messages from it."}</p>
           <fieldset className="mt-5 grid gap-3">
             <legend className="mb-2 text-sm font-semibold">Where is that WhatsApp?</legend>
             {([["qr", "On another phone", "Scan a QR code shown on this screen."], ["code", "On this phone", "Type a short code into WhatsApp."]] as const).map(([value, title, description]) => (

@@ -40,7 +40,7 @@ beforeEach(async () => {
   evolution.failures.clear();
   evolution.messages.length = 0;
   evolution.instances.set("appointly-1", { name: "appointly-1", state: "open" });
-  await supabase.db.query("update businesses set whatsapp_enabled = true, whatsapp_instance = 'appointly-1' where id = $1", [BUSINESS.id]);
+  await supabase.db.query("update businesses set plan = 'ai', whatsapp_enabled = true, whatsapp_instance = 'appointly-1' where id = $1", [BUSINESS.id]);
   // These people have written to the business before.
   await wrote("919975081343", "919876543210", "919975080000");
   cookieJar.clear();
@@ -109,7 +109,7 @@ describe("WhatsApp messages to customers", () => {
     await book({ customerPhone: "12345" });
     await supabase.db.query("insert into business_notification_settings (business_id, email_booking_confirmation) values ($1, false)", [BUSINESS.id]);
     await book({ startAt: indiaTime(day, "12:00"), endAt: indiaTime(day, "12:30") });
-    await supabase.db.exec("delete from business_notification_settings; update businesses set whatsapp_enabled = false");
+    await supabase.db.exec("delete from business_notification_settings; update businesses set plan = 'basic', whatsapp_enabled = false");
     await book({ startAt: indiaTime(day, "13:00"), endAt: indiaTime(day, "13:30") });
     expect(evolution.messages).toEqual([]);
   });
@@ -275,6 +275,8 @@ describe("the reminder one hour before", () => {
     });
     return () => vi.mocked(globalThis.fetch).mockRestore();
   });
+  const allowSms = () => supabase.db.query("insert into business_notification_settings (business_id, send_sms) values ($1, true) on conflict (business_id) do update set send_sms = true", [BUSINESS.id]);
+  beforeEach(allowSms);
   /** Pretends the earlier, 24-hour reminder went out. */
   const dayReminderSent = (id: string) => supabase.db.query("insert into notification_logs (appointment_id, notification_type) values ($1, '24_hour_reminder')", [id]);
 
@@ -304,7 +306,7 @@ describe("the reminder one hour before", () => {
   });
 
   it("can be turned off, and does not double up with a 1-hour main reminder", async () => {
-    await supabase.db.query("insert into business_notification_settings (business_id, reminder_hours) values ($1, 1)", [BUSINESS.id]);
+    await supabase.db.query("update business_notification_settings set reminder_hours = 1");
     await insert();
     await run();
     await run();
@@ -316,7 +318,7 @@ describe("the reminder one hour before", () => {
   });
 
   it("uses SMS alone when WhatsApp is off, never abroad, and tries again after a fault", async () => {
-    await supabase.db.exec("update businesses set whatsapp_enabled = false");
+    await supabase.db.exec("update businesses set plan = 'basic', whatsapp_enabled = false");
     await insert();
     await insert({ minutes: 20, phone: "+447911123456" });
     smsStatus = 500;
@@ -328,16 +330,33 @@ describe("the reminder one hour before", () => {
   });
 
   it("stops texting at the daily limit but keeps using WhatsApp", async () => {
-    const id = await insert({ minutes: 2000 });
-    await supabase.db.query("insert into notification_logs (appointment_id, notification_type) values ($1, 'hour_before_sms')", [id]);
-    await supabase.db.exec("alter table appointments disable trigger all");
-    await supabase.db.query(
-      `with more as (insert into appointments (business_id, customer_name, start_at, end_at) select $1, 'X', now() + (n + 10) * interval '1 day', now() + (n + 10) * interval '1 day' + interval '30 minutes' from generate_series(1, $2::int) n returning id)
-       insert into notification_logs (appointment_id, notification_type) select id, 'hour_before_sms' from more`, [BUSINESS.id, 89]);
-    await supabase.db.exec("alter table appointments enable trigger all");
+    await supabase.db.query("insert into sms_log (business_id) select $1 from generate_series(1, 90)", [BUSINESS.id]);
     await dayReminderSent(await insert());
     expect(await run()).toMatchObject({ hourReminders: 1 });
     expect(texts).toEqual([]);
     expect(evolution.messages).toHaveLength(1);
+  });
+
+  it("sends every channel the owner ticked, for bookings from the website and the calendar", async () => {
+    await signIn();
+    const add = async (hour: number) => (await addByOwner(post({ customerName: "Ravi", customerPhone: "9975081343", customerEmail: "ravi@example.com", serviceId: SERVICE.id, startAt: indiaTime(day, `${hour}:00`) }), { params: Promise.resolve({ id: BUSINESS.id }) })).json();
+    expect(await add(10)).toMatchObject({ emailSent: true, smsSent: true, whatsAppSent: true });
+    expect(texts[0].textMessage.text).toMatch(/^Hi Ravi, your appointment at Asha Dental is confirmed for .+10:00 am\.$/);
+    await supabase.db.query("update business_notification_settings set send_email = false, send_whatsapp = false");
+    expect(await add(11)).toMatchObject({ emailSent: false, smsSent: true, whatsAppSent: false });
+    const { appointment, updatesUrl } = await (await book({ startAt: indiaTime(day, "12:00"), endAt: indiaTime(day, "12:30") })).json();
+    expect(updatesUrl).toBeNull();
+    await changeByOwner(post({ status: "cancelled" }), { params: Promise.resolve({ id: BUSINESS.id, appointmentId: appointment.id }) });
+    expect(texts.map((item) => item.textMessage.text).slice(2)).toEqual([expect.stringContaining("is confirmed for"), expect.stringContaining("has been cancelled")]);
+    await supabase.db.query("update business_notification_settings set send_sms = false");
+    expect(await add(13)).toMatchObject({ emailSent: false, smsSent: false, whatsAppSent: false });
+    expect((await supabase.db.query("select 1 from sms_log")).rows).toHaveLength(4);
+  });
+
+  it("does not remind on a channel that is off", async () => {
+    await supabase.db.query("update business_notification_settings set send_sms = false, send_whatsapp = false");
+    await insert();
+    expect(await databaseCalls()).toBe(0);
+    expect(await run()).toMatchObject({ hourReminders: 0 });
   });
 });

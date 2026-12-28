@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
 import { describeBookingProblem } from "@/lib/booking/owner-errors";
-import { getManageUrl } from "@/lib/booking/manage-link";
 import { resetReminder } from "@/lib/booking/managed-appointment";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { sendAppointmentEmail } from "@/lib/notifications/email";
-import { sendAppointmentWhatsApp } from "@/lib/notifications/whatsapp";
+import { notifyCustomer } from "@/lib/notifications/customer";
+import { loadSettings } from "@/lib/notifications/settings";
 
 const allowedStatuses = new Set(["pending", "confirmed", "cancelled", "completed"]);
 const reschedulableStatuses = new Set(["pending", "confirmed"]);
@@ -72,14 +71,11 @@ export async function PATCH(
   }
 
   if (status !== undefined || isRescheduling) {
-    const { data: notificationSettings } = await supabase.from("business_notification_settings").select("email_status_updates").eq("business_id", id).maybeSingle();
-    if (notificationSettings?.email_status_updates ?? true) {
-      const details = { customerName: appointment.customer_name, serviceName, startAt: appointment.start_at, status: isRescheduling && status === undefined ? "rescheduled" : appointment.status };
-      await Promise.all([
-        sendAppointmentEmail({ ...details, customerEmail: appointment.customer_email, businessName: business.name, endAt: appointment.end_at, timezone: business.timezone, manageUrl: getManageUrl(appointmentId, request) }),
-        sendAppointmentWhatsApp({ ...details, business, customerPhone: appointment.customer_phone, request }),
-      ]);
-    }
+    await notifyCustomer({
+      settings: await loadSettings(supabase, id), business, appointment, serviceName, request,
+      customer: { name: appointment.customer_name, phone: appointment.customer_phone, email: appointment.customer_email },
+      status: isRescheduling && status === undefined ? "rescheduled" : appointment.status,
+    });
   }
 
   return NextResponse.json({ appointment });

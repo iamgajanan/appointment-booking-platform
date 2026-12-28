@@ -15,17 +15,28 @@ test("an owner links their own number from their dashboard", async ({ page, brow
   await signIn(page, OWNER);
   const screen = `/dashboard/business/${BUSINESS.id}/whatsapp`;
   await page.goto(screen);
-  await expect(page.getByText("WhatsApp booking is not turned on")).toBeVisible();
+  await expect(page.getByText("WhatsApp is not in your plan")).toBeVisible();
 
   const admin = await (await browser.newContext()).newPage();
   await signIn(admin, ADMIN);
   const card = admin.locator("article", { has: admin.getByRole("heading", { name: BUSINESS.name }) });
-  await card.getByRole("button", { name: "WhatsApp booking" }).click();
-  await admin.getByLabel("Customers can book on WhatsApp").check();
+  await card.getByRole("button", { name: "Change plan" }).click();
+  await admin.getByRole("radio", { name: "Messages" }).check();
   await admin.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(card.getByText(/WhatsApp on/)).toBeVisible();
+  await expect(card.getByText(/Messages plan/)).toBeVisible();
 
+  // The owner's switches follow the plan.
+  await page.goto(`/dashboard/business/${BUSINESS.id}/notifications`);
+  await expect(page.getByRole("checkbox", { name: /^AI|book by WhatsApp chat/ })).toBeDisabled();
+  await expect(page.getByRole("checkbox", { name: /^WhatsApp/ })).toBeEnabled();
+  await page.getByRole("checkbox", { name: /^Earlier reminder/ }).uncheck();
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Settings saved.")).toBeVisible();
   await page.reload();
+  await expect(page.getByRole("checkbox", { name: /^Earlier reminder/ })).not.toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/notify.png`, fullPage: true });
+  await page.goto(screen);
   if (process.env.SHOTS) { await page.getByRole("button", { name: "Connect WhatsApp" }).waitFor(); await page.screenshot({ path: `${process.env.SHOTS}/wa-start.png`, fullPage: true }); }
   await page.getByRole("button", { name: "Connect WhatsApp" }).click();
   const qr = page.getByRole("img", { name: "WhatsApp QR code" });

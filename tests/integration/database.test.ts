@@ -165,7 +165,7 @@ describe("row-level security", () => {
 
   it("stops owners changing what only the platform controls, but lets them edit their profile", async () => {
     const owner = { role: "authenticated", userId: OWNER.id };
-    for (const change of ["is_active = true", "whatsapp_enabled = true", "whatsapp_instance = 'x'", "slug = 'taken'", `owner_id = '${OTHER_OWNER.id}'`]) {
+    for (const change of ["is_active = true", "whatsapp_enabled = true", "plan = 'ai'", "whatsapp_instance = 'x'", "slug = 'taken'", `owner_id = '${OTHER_OWNER.id}'`]) {
       await expect(queryAs(db, owner, `update businesses set ${change} where id = $1`, [BUSINESS.id]), change).rejects.toThrow(/permission denied/);
     }
     await expect(queryAs(db, owner, "insert into businesses (owner_id, name, slug) values ($1, 'Mine', 'mine')", [OWNER.id])).rejects.toThrow(/permission denied/);

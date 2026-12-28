@@ -15,7 +15,7 @@ export default async function AdminPage() {
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("businesses")
-    .select("id, name, slug, category, is_active, owner_id, whatsapp_enabled, whatsapp_instance")
+    .select("id, name, slug, category, is_active, owner_id, plan, whatsapp_instance")
     .order("created_at", { ascending: false });
   if (error) throw new Error("Unable to load businesses");
 
@@ -31,7 +31,7 @@ export default async function AdminPage() {
     slug: business.slug,
     category: business.category,
     isActive: business.is_active,
-    whatsAppEnabled: business.whatsapp_enabled,
+    plan: business.plan,
     whatsAppInstance: business.whatsapp_instance,
     ownerEmail: owners.get(business.owner_id)!.email,
     ownerHasSignedIn: owners.get(business.owner_id)!.hasSignedIn,

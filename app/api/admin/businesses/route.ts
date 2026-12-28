@@ -4,7 +4,9 @@ import { inviteUser } from "@/lib/auth/access-link";
 import { getPlatformAdmin } from "@/lib/auth/platform-admin";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { sendAccountEmail } from "@/lib/notifications/account-email";
+import { includesWhatsApp, isPlan } from "@/lib/plans";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { newInstanceName } from "@/lib/whatsapp/evolution";
 
 function text(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
@@ -40,6 +42,8 @@ export async function POST(request: Request) {
     if (ownerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) return NextResponse.json({ error: "Enter a valid owner email" }, { status: 400 });
     if (text(body?.category).length > 120) return NextResponse.json({ error: "Type of business is too long" }, { status: 400 });
     if (phone.length > 32) return NextResponse.json({ error: "Phone number is too long" }, { status: 400 });
+    const plan = body?.plan ?? "basic";
+    if (!isPlan(plan)) return NextResponse.json({ error: "Choose a valid plan" }, { status: 400 });
     if (!isTimezone(timezone)) return NextResponse.json({ error: "Choose a valid timezone" }, { status: 400 });
 
     const supabase = createAdminClient();
@@ -55,6 +59,9 @@ export async function POST(request: Request) {
         slug,
         category: text(body?.category) || null,
         timezone,
+        plan,
+        whatsapp_enabled: includesWhatsApp(plan),
+        whatsapp_instance: includesWhatsApp(plan) ? newInstanceName() : null,
         phone: phone || null,
         business_id: slug,
         business_name: name,

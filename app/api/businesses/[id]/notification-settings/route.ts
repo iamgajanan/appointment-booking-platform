@@ -1,13 +1,6 @@
 import { NextResponse } from "next/server";
+import { DEFAULT_SETTINGS, SETTINGS_COLUMNS } from "@/lib/notifications/settings";
 import { createClient } from "@/lib/supabase/server";
-
-const defaults = {
-  email_booking_confirmation: true,
-  email_status_updates: true,
-  email_reminders: true,
-  reminder_hours: 24,
-  hour_reminder: true,
-};
 
 async function getOwnedBusiness(id: string) {
   const supabase = await createClient();
@@ -23,9 +16,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!business) return NextResponse.json({ error: "Business not found" }, { status: 404 });
 
-  const { data, error } = await supabase.from("business_notification_settings").select("email_booking_confirmation, email_status_updates, email_reminders, reminder_hours, hour_reminder").eq("business_id", id).maybeSingle();
+  const { data, error } = await supabase.from("business_notification_settings").select(SETTINGS_COLUMNS).eq("business_id", id).maybeSingle();
   if (error) return NextResponse.json({ error: "Unable to load notification settings" }, { status: 500 });
-  return NextResponse.json({ settings: data ?? defaults });
+  return NextResponse.json({ settings: data ?? DEFAULT_SETTINGS });
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -37,21 +30,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
 
-  const reminderHours = Number((body as Record<string, unknown>).reminder_hours);
+  const input = body as Record<string, unknown>;
+  const reminderHours = Number(input.reminder_hours);
   if (!Number.isInteger(reminderHours) || reminderHours < 1 || reminderHours > 72) return NextResponse.json({ error: "reminder_hours must be an integer between 1 and 72" }, { status: 400 });
 
-  const settings = {
-    business_id: id,
-    email_booking_confirmation: Boolean((body as Record<string, unknown>).email_booking_confirmation),
-    email_status_updates: Boolean((body as Record<string, unknown>).email_status_updates),
-    email_reminders: Boolean((body as Record<string, unknown>).email_reminders),
-    reminder_hours: reminderHours,
-    // Pages opened before this setting existed do not send it.
-    hour_reminder: (body as Record<string, unknown>).hour_reminder !== false,
-    updated_at: new Date().toISOString(),
-  };
+  // Only what was sent is changed, so an older page cannot reset a newer switch.
+  const switches = Object.entries(DEFAULT_SETTINGS).filter(([name, value]) => typeof value === "boolean" && typeof input[name] === "boolean").map(([name]) => [name, input[name]]);
+  const settings = { business_id: id, ...Object.fromEntries(switches), reminder_hours: reminderHours, updated_at: new Date().toISOString() };
 
-  const { data, error } = await supabase.from("business_notification_settings").upsert(settings, { onConflict: "business_id" }).select("email_booking_confirmation, email_status_updates, email_reminders, reminder_hours, hour_reminder").single();
+  const { data, error } = await supabase.from("business_notification_settings").upsert(settings, { onConflict: "business_id" }).select(SETTINGS_COLUMNS).single();
   if (error) return NextResponse.json({ error: "Unable to save notification settings" }, { status: 500 });
   return NextResponse.json({ settings: data });
 }

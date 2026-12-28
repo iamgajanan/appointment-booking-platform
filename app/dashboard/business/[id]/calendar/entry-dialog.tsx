@@ -25,10 +25,15 @@ export default function EntryDialog({ services, onClose, ...form }: Props) {
   );
 }
 
+function describeSent(channels: (string | false)[]) {
+  const sent = channels.filter(Boolean);
+  return sent.length ? ` Confirmation sent by ${new Intl.ListFormat("en").format(sent as string[])}.` : "";
+}
+
 function BookingForm({ businessId, timezone, start, services, onSaved }: FormProps & { services: Service[] }) {
   const [form, setForm] = useState({ serviceId: services[0]?.id ?? "", date: start.date, time: toTimeInput(start.minutes), customerName: "", customerPhone: "", customerEmail: "" });
-  const { saving, save, refusal, reset, fail } = useOwnerRequest<{ appointment: { start_at: string }; emailSent: boolean; whatsAppSent: boolean }>(`/api/businesses/${businessId}/appointments`, "POST", ({ appointment, emailSent, whatsAppSent }) =>
-    onSaved(`${form.customerName.trim()} is booked for ${formatDateTime(appointment.start_at, timezone)}.${emailSent && whatsAppSent ? " We told them by email and WhatsApp." : emailSent ? " We emailed them." : whatsAppSent ? " We told them on WhatsApp." : ""}`));
+  const { saving, save, refusal, reset, fail } = useOwnerRequest<{ appointment: { start_at: string }; emailSent: boolean; smsSent: boolean; whatsAppSent: boolean }>(`/api/businesses/${businessId}/appointments`, "POST", ({ appointment, emailSent, smsSent, whatsAppSent }) =>
+    onSaved(`${form.customerName.trim()} is booked for ${formatDateTime(appointment.start_at, timezone)}.${describeSent([emailSent && "email", smsSent && "SMS", whatsAppSent && "WhatsApp"])}`));
 
   function set(field: keyof typeof form, value: string) {
     setForm({ ...form, [field]: value });
