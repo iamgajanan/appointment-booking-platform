@@ -5,6 +5,7 @@ import { resetReminder } from "@/lib/booking/managed-appointment";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
+import { sendAppointmentWhatsApp } from "@/lib/notifications/whatsapp";
 
 const allowedStatuses = new Set(["pending", "confirmed", "cancelled", "completed"]);
 const reschedulableStatuses = new Set(["pending", "confirmed"]);
@@ -22,7 +23,7 @@ export async function PATCH(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { data: business } = await supabase.from("businesses").select("id, name, timezone").eq("id", id).eq("owner_id", user.id).maybeSingle();
+  const { data: business } = await supabase.from("businesses").select("id, name, timezone, whatsapp_enabled, whatsapp_instance").eq("id", id).eq("owner_id", user.id).maybeSingle();
   if (!business) return NextResponse.json({ error: "Business not found" }, { status: 404 });
 
   const { data: existingAppointment } = await supabase.from("appointments").select("id, status, start_at, end_at").eq("id", appointmentId).eq("business_id", id).maybeSingle();
@@ -59,21 +60,25 @@ export async function PATCH(
   }
   if (!Object.keys(updates).length) return NextResponse.json({ error: "No changes provided" }, { status: 400 });
 
-  const { data: appointment, error } = await supabase.from("appointments").update(updates).eq("id", appointmentId).eq("business_id", id).select("id, customer_name, customer_email, start_at, end_at, service_id, status").single();
+  const { data: appointment, error } = await supabase.from("appointments").update(updates).eq("id", appointmentId).eq("business_id", id).select("id, customer_name, customer_phone, customer_email, reason, start_at, end_at, service_id, status").single();
   if (error) return NextResponse.json(describeBookingProblem(error.message, "Unable to update appointment"), { status: 400 });
 
   if (isRescheduling) await resetReminder(createAdminClient(), { id: appointment.id, business_id: id, start_at: appointment.start_at });
 
-  let serviceName: string | null = null;
+  let serviceName: string | null = appointment.reason;
   if (appointment.service_id) {
     const { data: service } = await supabase.from("services").select("name").eq("id", appointment.service_id).maybeSingle();
-    serviceName = service?.name ?? null;
+    serviceName = service?.name ?? serviceName;
   }
 
   if (status !== undefined || isRescheduling) {
     const { data: notificationSettings } = await supabase.from("business_notification_settings").select("email_status_updates").eq("business_id", id).maybeSingle();
     if (notificationSettings?.email_status_updates ?? true) {
-      await sendAppointmentEmail({ customerName: appointment.customer_name, customerEmail: appointment.customer_email, businessName: business.name, serviceName, startAt: appointment.start_at, endAt: appointment.end_at, status: isRescheduling && status === undefined ? "rescheduled" : appointment.status, timezone: business.timezone, manageUrl: getManageUrl(appointmentId, request) });
+      const details = { customerName: appointment.customer_name, serviceName, startAt: appointment.start_at, status: isRescheduling && status === undefined ? "rescheduled" : appointment.status };
+      await Promise.all([
+        sendAppointmentEmail({ ...details, customerEmail: appointment.customer_email, businessName: business.name, endAt: appointment.end_at, timezone: business.timezone, manageUrl: getManageUrl(appointmentId, request) }),
+        sendAppointmentWhatsApp({ ...details, business, customerPhone: appointment.customer_phone, request }),
+      ]);
     }
   }
 

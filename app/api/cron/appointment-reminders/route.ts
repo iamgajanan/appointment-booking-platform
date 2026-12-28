@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getManageUrl } from "@/lib/booking/manage-link";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
+import { sendAppointmentWhatsApp, whatsAppTarget } from "@/lib/notifications/whatsapp";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -35,9 +36,8 @@ export async function GET(request: Request) {
   const until = new Date(now.getTime() + maximumReminderHours * 60 * 60 * 1000);
   const { data: appointments, error } = await supabase
     .from("appointments")
-    .select("id, business_id, service_id, customer_name, customer_email, start_at, end_at, status, created_at")
+    .select("id, business_id, service_id, customer_name, customer_phone, customer_email, reason, start_at, end_at, status, created_at")
     .in("status", ["pending", "confirmed"])
-    .not("customer_email", "is", null)
     .gte("start_at", now.toISOString())
     .lte("start_at", until.toISOString())
     .order("start_at");
@@ -52,14 +52,18 @@ export async function GET(request: Request) {
   let disabled = 0;
 
   const businessIds = [...new Set((appointments ?? []).map((appointment) => appointment.business_id))];
-  const { data: allSettings, error: settingsError } = businessIds.length
-    ? await supabase.from("business_notification_settings").select("business_id, email_reminders, reminder_hours").in("business_id", businessIds)
-    : { data: [], error: null };
-  if (settingsError) {
-    await reportFailure("Load reminder settings", { code: settingsError.code });
+  const [{ data: allSettings, error: settingsError }, { data: businesses, error: businessError }] = businessIds.length
+    ? await Promise.all([
+        supabase.from("business_notification_settings").select("business_id, email_reminders, reminder_hours").in("business_id", businessIds),
+        supabase.from("businesses").select("id, name, timezone, whatsapp_enabled, whatsapp_instance").in("id", businessIds),
+      ])
+    : [{ data: [], error: null }, { data: [], error: null }];
+  if (settingsError || businessError) {
+    await reportFailure("Load reminder settings", { code: (settingsError ?? businessError)?.code });
     return NextResponse.json({ error: "Unable to load reminder settings" }, { status: 500 });
   }
   const settingsByBusiness = new Map((allSettings ?? []).map((settings) => [settings.business_id, settings]));
+  const businessById = new Map((businesses ?? []).map((business) => [business.id, business]));
 
   for (const appointment of appointments ?? []) {
     const settings = settingsByBusiness.get(appointment.business_id);
@@ -68,6 +72,12 @@ export async function GET(request: Request) {
 
     if (!remindersEnabled) {
       disabled += 1;
+      continue;
+    }
+
+    const business = businessById.get(appointment.business_id);
+    if (!business || (!appointment.customer_email && !whatsAppTarget(business, appointment.customer_phone))) {
+      skipped += 1;
       continue;
     }
 
@@ -105,31 +115,22 @@ export async function GET(request: Request) {
       continue;
     }
 
-    const [{ data: business }, { data: service }] = await Promise.all([
-      supabase.from("businesses").select("name, timezone").eq("id", appointment.business_id).maybeSingle(),
-      supabase.from("services").select("name").eq("id", appointment.service_id).maybeSingle(),
+    const { data: service } = appointment.service_id
+      ? await supabase.from("services").select("name").eq("id", appointment.service_id).maybeSingle()
+      : { data: null };
+    const details = { customerName: appointment.customer_name, serviceName: service?.name ?? appointment.reason, startAt: appointment.start_at, status: "reminder" };
+    const [email, whatsApp] = await Promise.all([
+      appointment.customer_email
+        ? sendAppointmentEmail({ ...details, customerEmail: appointment.customer_email, businessName: business.name, endAt: appointment.end_at, timezone: business.timezone, manageUrl: getManageUrl(appointment.id, request) })
+        : null,
+      sendAppointmentWhatsApp({ ...details, business, customerPhone: appointment.customer_phone }),
     ]);
 
-    if (!business) {
-      await supabase.from("notification_logs").delete().eq("id", claim.id);
-      skipped += 1;
-      continue;
-    }
-
-    const result = await sendAppointmentEmail({
-      customerName: appointment.customer_name,
-      customerEmail: appointment.customer_email,
-      businessName: business.name,
-      serviceName: service?.name,
-      startAt: appointment.start_at,
-      endAt: appointment.end_at,
-      status: "reminder",
-      timezone: business.timezone,
-      manageUrl: getManageUrl(appointment.id, request),
-    });
-
-    if (result.sent) {
+    // One message that arrived is enough: trying again would repeat it. So is a number without WhatsApp.
+    if (email?.sent || whatsApp.sent) {
       sent += 1;
+    } else if (!email && !whatsApp.retry) {
+      skipped += 1;
     } else {
       await supabase.from("notification_logs").delete().eq("id", claim.id);
       skipped += 1;

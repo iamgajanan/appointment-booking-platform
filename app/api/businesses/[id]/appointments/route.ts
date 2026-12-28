@@ -3,6 +3,7 @@ import { isValidEmail, isValidPhone, MAX_NAME_LENGTH } from "@/lib/booking/custo
 import { getManageUrl } from "@/lib/booking/manage-link";
 import { describeBookingProblem } from "@/lib/booking/owner-errors";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
+import { sendAppointmentWhatsApp } from "@/lib/notifications/whatsapp";
 import { createClient } from "@/lib/supabase/server";
 
 const ALLOWED_STATUSES = new Set(["pending", "confirmed", "cancelled", "completed"]);
@@ -88,7 +89,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { data: business } = await supabase.from("businesses").select("id, name, timezone").eq("id", id).eq("owner_id", user.id).maybeSingle();
+  const { data: business } = await supabase.from("businesses").select("id, name, timezone, whatsapp_enabled, whatsapp_instance").eq("id", id).eq("owner_id", user.id).maybeSingle();
   if (!business) return NextResponse.json({ error: "Business not found" }, { status: 404 });
 
   const body = await request.json().catch(() => null);
@@ -130,11 +131,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (error) return NextResponse.json(describeBookingProblem(error.message, "Unable to add the appointment"), { status: 409 });
 
   // No confirmation for a visit that has already started.
-  const email = customerEmail && start > Date.now() && (notifications.data?.email_booking_confirmation ?? true)
-    ? await sendAppointmentEmail({
-        customerName, customerEmail, businessName: business.name, serviceName: service.data?.name ?? null, startAt: appointment.start_at,
-        endAt: appointment.end_at, status: "confirmed", timezone: business.timezone, manageUrl: getManageUrl(appointment.id, request),
-      })
-    : null;
-  return NextResponse.json({ appointment, emailSent: email?.sent ?? false }, { status: 201 });
+  const tellCustomer = start > Date.now() && (notifications.data?.email_booking_confirmation ?? true);
+  const details = { customerName, serviceName: service.data?.name ?? null, startAt: appointment.start_at, status: "confirmed" };
+  const [email, whatsApp] = await Promise.all([
+    tellCustomer && customerEmail
+      ? sendAppointmentEmail({ ...details, customerEmail, businessName: business.name, endAt: appointment.end_at, timezone: business.timezone, manageUrl: getManageUrl(appointment.id, request) })
+      : null,
+    tellCustomer ? sendAppointmentWhatsApp({ ...details, business, customerPhone, request }) : null,
+  ]);
+  return NextResponse.json({ appointment, emailSent: email?.sent ?? false, whatsAppSent: whatsApp?.sent ?? false }, { status: 201 });
 }

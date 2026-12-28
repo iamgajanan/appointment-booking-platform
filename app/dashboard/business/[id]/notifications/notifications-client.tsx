@@ -35,17 +35,17 @@ export default function NotificationsClient({ businessId, ownerEmail, initialSet
     event.preventDefault();
     void run(async () => {
       await sendJson(`/api/businesses/${businessId}/notification-settings`, "PATCH", settings);
-      return "Email settings saved.";
+      return "Settings saved.";
     });
   }
 
   return (
     <>
-      <PageHeader title="Email settings" description="Choose which emails your customers get." />
+      <PageHeader title="Notifications" description="Choose which messages your customers get. They go by email, and also on WhatsApp if your number is connected." />
       <Notice notice={notice} />
       <div className="grid items-start gap-5 lg:grid-cols-[1.4fr_1fr]">
         <form onSubmit={save} className={cardClass}>
-          <h2 className="text-lg font-semibold">Emails to customers</h2>
+          <h2 className="text-lg font-semibold">Messages to customers</h2>
           <div className="mt-4 grid gap-3">
             {EMAILS.map(([key, title, description]) => (
               <label key={key} className="flex cursor-pointer items-start justify-between gap-4 rounded-2xl border border-[#e2e9df] p-4">
@@ -59,7 +59,7 @@ export default function NotificationsClient({ businessId, ownerEmail, initialSet
               </select>
             </label>
           </div>
-          <button type="submit" disabled={saving} className={`mt-5 ${primaryButton}`}>Save email settings</button>
+          <button type="submit" disabled={saving} className={`mt-5 ${primaryButton}`}>Save settings</button>
         </form>
         <section className={cardClass}>
           <h2 className="text-lg font-semibold">Emails to you</h2>

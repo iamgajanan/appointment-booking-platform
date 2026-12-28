@@ -7,6 +7,7 @@ const QR = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAA
 
 export async function startEvolutionServer({ port = 0 } = {}) {
   const instances = new Map();
+  const messages = [];
   const failures = new Set();
   const server = createServer(async (request, response) => {
     const chunks = [];
@@ -41,6 +42,13 @@ export async function startEvolutionServer({ port = 0 } = {}) {
     }
     const item = instances.get(decodeURIComponent(encodedName));
     if (!item) return send(404, { message: "The instance does not exist" });
+    if (action === "sendText") {
+      if (item.state !== "open") return send(500, { message: "Connection Closed" });
+      // Numbers ending in 0000 stand for people without WhatsApp.
+      if (body.number.endsWith("0000")) return send(400, { status: 400, error: "Bad Request", response: { message: [{ exists: false, number: body.number }] } });
+      messages.push({ instance: item.name, ...body });
+      return send(201, { key: { fromMe: true } });
+    }
     if (action === "connectionState") return send(200, { instance: { instanceName: item.name, state: item.state } });
     if (action === "connect") {
       if (item.state === "close") Object.assign(item, { state: "connecting", number: url.searchParams.get("number") });
@@ -51,7 +59,7 @@ export async function startEvolutionServer({ port = 0 } = {}) {
     return send(200, { status: "SUCCESS" });
   });
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
-  return { instances, failures, url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => server.close(resolve)) };
+  return { instances, failures, messages, url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
