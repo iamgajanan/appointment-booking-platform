@@ -1,3 +1,4 @@
+import { HOUR_REMINDER } from "@/lib/notifications/hour-reminder";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -48,7 +49,7 @@ export async function resetReminder(supabase: AdminClient, appointment: { id: st
   const reminderHours = settings?.reminder_hours ?? DEFAULT_REMINDER_HOURS;
 
   await supabase.from("notification_logs").delete().eq("appointment_id", appointment.id);
-  if (Date.parse(appointment.start_at) - reminderHours * 3_600_000 <= Date.now()) {
-    await supabase.from("notification_logs").insert({ appointment_id: appointment.id, notification_type: `${reminderHours}_hour_reminder` });
-  }
+  const hoursAhead = (Date.parse(appointment.start_at) - Date.now()) / 3_600_000;
+  const past = [...(hoursAhead <= reminderHours ? [`${reminderHours}_hour_reminder`] : []), ...(hoursAhead <= 1 ? [HOUR_REMINDER] : [])];
+  if (past.length) await supabase.from("notification_logs").insert(past.map((type) => ({ appointment_id: appointment.id, notification_type: type })));
 }

@@ -24,17 +24,22 @@ const INTROS: Record<string, string> = {
   rescheduled: "has been moved to a new time",
   cancelled: "has been cancelled",
   reminder: "is coming up",
+  "in-an-hour": "is in about 1 hour",
+  soon: "starts soon",
 };
 
 /** One line of plain text, without WhatsApp's formatting marks. */
-const plain = (value: string) => value.replace(/[*_~`]/g, "").replace(/\s+/g, " ").trim();
+export const plain = (value: string) => value.replace(/[*_~`]/g, "").replace(/\s+/g, " ").trim();
 /** Anyone can type any name on the booking page, so greet only with something that looks like one, never a link. */
-const looksLikeName = (value: string) => value.length <= 60 && /^(?:[\p{L}\p{M}\s'’-]|\.(?=\s|$))+$/u.test(value);
+export function greetingName(value: string) {
+  const name = plain(value);
+  return name.length <= 60 && /^(?:[\p{L}\p{M}\s'’-]|\.(?=\s|$))+$/u.test(name) ? name : null;
+}
 
 export function describeNotice({ business, customerName, serviceName, startAt, status }: Omit<Notice, "customerPhone" | "request">) {
-  const name = plain(customerName);
+  const name = greetingName(customerName);
   return [
-    `Hi${looksLikeName(name) ? ` ${name}` : ""},`,
+    `Hi${name ? ` ${name}` : ""},`,
     "",
     `Your appointment at *${plain(business.name)}* ${INTROS[status]}.`,
     "",
