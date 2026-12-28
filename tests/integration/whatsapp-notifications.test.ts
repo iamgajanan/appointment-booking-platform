@@ -145,6 +145,9 @@ describe("WhatsApp reminders", () => {
 
   it("reminds WhatsApp customers once, with their reason", async () => {
     await insertDue("+919975081343");
+    // The database starts the run on time for them too.
+    await supabase.db.exec("delete from net.requests; select public.call_due_appointment_reminders()");
+    expect((await supabase.db.query("select 1 from net.requests")).rows).toHaveLength(1);
     expect(await run()).toMatchObject({ sent: 1 });
     expect(await run()).toMatchObject({ sent: 0 });
     expect(texts()).toEqual([expect.stringMatching(/\*Asha Dental\* is coming up[^]+What: toothache/)]);
