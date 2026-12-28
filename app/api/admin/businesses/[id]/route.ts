@@ -1,23 +1,25 @@
 import { NextResponse } from "next/server";
 import { getPlatformAdmin } from "@/lib/auth/platform-admin";
 import { reportFailure } from "@/lib/monitoring/report-failure";
+import { includesWhatsApp, isPlan } from "@/lib/plans";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isUuid } from "@/lib/uuid";
 import { disconnectWhatsApp, isEvolutionConfigured, isManagedInstance, newInstanceName } from "@/lib/whatsapp/evolution";
 
 const MAX_INSTANCE_LENGTH = 100;
 
-type Body = { isActive?: unknown; whatsApp?: { enabled?: unknown; instance?: unknown } } | null;
+type Body = { isActive?: unknown; plan?: unknown; instance?: unknown } | null;
 
-/** What to change: `{ isActive }` pauses or resumes, `{ whatsApp: { enabled, instance } }` sets up WhatsApp booking. */
+/** What to change: `{ isActive }` pauses or resumes, `{ plan, instance }` sets the plan. */
 function parseChanges(body: Body, currentInstance: string | null) {
   if (typeof body?.isActive === "boolean") return { is_active: body.isActive };
-  if (typeof body?.whatsApp?.enabled !== "boolean") return null;
-  const typed = String(body.whatsApp.instance ?? "").trim();
+  if (!isPlan(body?.plan)) return null;
+  if (!includesWhatsApp(body.plan)) return { plan: body.plan, whatsapp_enabled: false, whatsapp_instance: null };
+  const typed = String(body.instance ?? "").trim();
   if (typed.length > MAX_INSTANCE_LENGTH) return null;
   // Without a typed name, the owner's own connection is kept, or one is reserved for them to connect.
   const own = isManagedInstance(currentInstance) ? currentInstance : newInstanceName();
-  return { whatsapp_enabled: body.whatsApp.enabled, whatsapp_instance: typed || (body.whatsApp.enabled ? own : null) };
+  return { plan: body.plan, whatsapp_enabled: true, whatsapp_instance: typed || own };
 }
 
 /** Paused businesses take no new bookings; nothing is deleted. */

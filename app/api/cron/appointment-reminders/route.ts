@@ -3,6 +3,7 @@ import { getManageUrl } from "@/lib/booking/manage-link";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
 import { isHourReminderDue, sendHourReminder } from "@/lib/notifications/hour-reminder";
+import { DEFAULT_SETTINGS, type NotificationSettings, SETTINGS_COLUMNS } from "@/lib/notifications/settings";
 import { findWhatsAppTarget, sendAppointmentWhatsApp } from "@/lib/notifications/whatsapp";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
   const businessIds = [...new Set((appointments ?? []).map((appointment) => appointment.business_id))];
   const [{ data: allSettings, error: settingsError }, { data: businesses, error: businessError }] = businessIds.length
     ? await Promise.all([
-        supabase.from("business_notification_settings").select("business_id, email_reminders, reminder_hours, hour_reminder").in("business_id", businessIds),
+        supabase.from("business_notification_settings").select(`business_id, ${SETTINGS_COLUMNS}`).in("business_id", businessIds).returns<(NotificationSettings & { business_id: string })[]>(),
         supabase.from("businesses").select("id, name, timezone, whatsapp_enabled, whatsapp_instance").in("id", businessIds),
       ])
     : [{ data: [], error: null }, { data: [], error: null }];
@@ -68,18 +69,18 @@ export async function GET(request: Request) {
   const businessById = new Map((businesses ?? []).map((business) => [business.id, business]));
 
   for (const appointment of appointments ?? []) {
-    const settings = settingsByBusiness.get(appointment.business_id);
+    const settings: NotificationSettings = settingsByBusiness.get(appointment.business_id) ?? DEFAULT_SETTINGS;
     const business = businessById.get(appointment.business_id);
-    const hourReminder = settings?.hour_reminder ?? true;
+    const hourReminder = settings.hour_reminder;
     if (business && hourReminder && isHourReminderDue(appointment, now.getTime())) {
       const { data: service } = appointment.service_id
         ? await supabase.from("services").select("name").eq("id", appointment.service_id).maybeSingle()
         : { data: null };
-      if (await sendHourReminder(supabase, business, appointment, service?.name ?? appointment.reason)) hourReminders += 1;
+      if (await sendHourReminder(supabase, settings, business, appointment, service?.name ?? appointment.reason)) hourReminders += 1;
     }
 
-    const remindersEnabled = settings?.email_reminders ?? true;
-    const reminderHours = settings?.reminder_hours ?? 24;
+    const remindersEnabled = settings.email_reminders;
+    const reminderHours = settings.reminder_hours;
 
     if (!remindersEnabled) {
       disabled += 1;
@@ -87,7 +88,8 @@ export async function GET(request: Request) {
     }
 
     // One WhatsApp reminder is enough. The one an hour before is it, unless the business turned that off.
-    const phone = hourReminder ? null : appointment.customer_phone;
+    const phone = hourReminder || !settings.send_whatsapp ? null : appointment.customer_phone;
+    const customerEmail = settings.send_email ? appointment.customer_email : null;
     const reminderDueAt = new Date(new Date(appointment.start_at).getTime() - reminderHours * 60 * 60 * 1000);
     // The scheduler can run many hours late, so an overdue reminder is still sent while the
     // appointment is ahead. Someone who booked after it was due just got a confirmation instead.
@@ -95,7 +97,7 @@ export async function GET(request: Request) {
       skipped += 1;
       continue;
     }
-    if (!business || (!appointment.customer_email && !(await findWhatsAppTarget(business, phone)))) {
+    if (!business || (!customerEmail && !(await findWhatsAppTarget(business, phone)))) {
       skipped += 1;
       continue;
     }
@@ -131,8 +133,8 @@ export async function GET(request: Request) {
       : { data: null };
     const details = { customerName: appointment.customer_name, serviceName: service?.name ?? appointment.reason, startAt: appointment.start_at, status: "reminder" };
     const [email, whatsApp] = await Promise.all([
-      appointment.customer_email
-        ? sendAppointmentEmail({ ...details, customerEmail: appointment.customer_email, businessName: business.name, endAt: appointment.end_at, timezone: business.timezone, manageUrl: getManageUrl(appointment.id, request) })
+      customerEmail
+        ? sendAppointmentEmail({ ...details, customerEmail, businessName: business.name, endAt: appointment.end_at, timezone: business.timezone, manageUrl: getManageUrl(appointment.id, request) })
         : null,
       sendAppointmentWhatsApp({ ...details, business, customerPhone: phone }),
     ]);

@@ -7,7 +7,9 @@ import { loadDaySlots } from "@/lib/booking/day-slots";
 import { loadManagedAppointment } from "@/lib/booking/managed-appointment";
 import { addDays, formatDay, localToInstant, toTimeInput } from "@/lib/calendar/dates";
 import { formatDate, formatTime } from "@/lib/format";
+import { includesAi, type Plan } from "@/lib/plans";
 import { reportFailure } from "@/lib/monitoring/report-failure";
+import { loadSettings } from "@/lib/notifications/settings";
 import { sendOwnerChangeEmail } from "@/lib/notifications/email";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -23,7 +25,7 @@ const MAX_UPCOMING = 5;
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 type AdminClient = ReturnType<typeof createAdminClient>;
-type Business = { id: string; owner_id: string; name: string; category: string | null; timezone: string; phone: string | null; address: string | null; is_active: boolean };
+type Business = { id: string; owner_id: string; name: string; category: string | null; timezone: string; phone: string | null; address: string | null; is_active: boolean; plan: Plan };
 type Service = { id: string; name: string; duration_minutes: number; price: number };
 type Context = { supabase: AdminClient; business: Business; phone: string; instance: string; body: Record<string, unknown>; request: Request };
 
@@ -50,7 +52,7 @@ export async function POST(request: Request) {
 
     const { data: business, error } = await supabase
       .from("businesses")
-      .select("id, owner_id, name, category, timezone, phone, address, is_active")
+      .select("id, owner_id, name, category, timezone, phone, address, is_active, plan")
       .eq("whatsapp_instance", instance)
       .eq("whatsapp_enabled", true)
       .maybeSingle();
@@ -58,7 +60,11 @@ export async function POST(request: Request) {
     if (!business) return refuse("WhatsApp booking is off for this number", { enabled: false });
     if (!(await checkRateLimit(request, RATE_LIMITS.whatsAppCustomer, `${business.id}:${phone}`)).allowed) return refuse("Too many requests. Ask the customer to try again in a few minutes");
 
-    return await action({ supabase, business: { ...business, timezone: business.timezone || "UTC" }, phone, instance, body, request });
+    const context = { supabase, business: { ...business, timezone: business.timezone || "UTC" }, phone, instance, body, request };
+    // `enabled: false` tells the workflow to say nothing. STOP and START work on every plan with WhatsApp.
+    if (action === describeBusiness && (await handleIncoming(context))) return answer({ enabled: false });
+    if (!includesAi(business.plan) || !(await loadSettings(supabase, business.id)).ai_receptionist) return refuse("The AI receptionist is off for this business", { enabled: false });
+    return await action(context);
   } catch (error) {
     await reportFailure("Answer WhatsApp assistant", { error });
     return NextResponse.json({ ok: false, message: "Something went wrong. Nothing was changed. Ask the customer to try again later" }, { status: 503 });
@@ -85,11 +91,7 @@ async function handleIncoming({ supabase, business, phone, body, instance }: Con
   return true;
 }
 
-async function describeBusiness(context: Context) {
-  const { supabase, business } = context;
-  // `enabled: false` tells the workflow to say nothing more.
-  if (await handleIncoming(context)) return answer({ enabled: false });
-
+async function describeBusiness({ supabase, business }: Context) {
   const today = todayIn(business.timezone);
   const [services, hours, closures, settings] = await Promise.all([
     loadServices(supabase, business.id),

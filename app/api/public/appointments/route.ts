@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { isValidEmail, isValidPhone, MAX_NAME_LENGTH } from "@/lib/booking/customer";
-import { getManagePath, getManageUrl } from "@/lib/booking/manage-link";
+import { getManagePath } from "@/lib/booking/manage-link";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendAppointmentEmail, sendOwnerChangeEmail } from "@/lib/notifications/email";
-import { getUpdatesLink, sendAppointmentWhatsApp } from "@/lib/notifications/whatsapp";
+import { notifyCustomer } from "@/lib/notifications/customer";
+import { sendOwnerChangeEmail } from "@/lib/notifications/email";
+import { loadSettings } from "@/lib/notifications/settings";
+import { getUpdatesLink } from "@/lib/notifications/whatsapp";
 
 function isValidDate(value: unknown): value is string {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
@@ -133,32 +135,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unable to create appointment" }, { status: 400 });
     }
 
-    const [{ data: notificationSettings }, { data: owner }] = await Promise.all([
-      supabase.from("business_notification_settings").select("email_booking_confirmation").eq("business_id", business.id).maybeSingle(),
-      supabase.auth.admin.getUserById(business.owner_id),
-    ]);
-
-    const shouldSendBookingConfirmation = notificationSettings?.email_booking_confirmation ?? true;
-
-    const shared = {
-      businessName: business.name,
-      customerName: normalizedName,
-      customerEmail: normalizedEmail,
-      serviceName,
-      startAt: start.toISOString(),
-      timezone: business.timezone,
-    };
+    const [settings, { data: owner }] = await Promise.all([loadSettings(supabase, business.id), supabase.auth.admin.getUserById(business.owner_id)]);
     const [updatesUrl] = await Promise.all([
-      getUpdatesLink(business, normalizedPhone),
-      sendOwnerChangeEmail({ ...shared, ownerEmail: owner.user?.email, customerPhone: normalizedPhone, change: "booked" }),
-      shouldSendBookingConfirmation && normalizedEmail &&
-        sendAppointmentEmail({
-          ...shared,
-          endAt: end.toISOString(),
-          status: "confirmed",
-          manageUrl: getManageUrl(appointment.id, request),
-        }),
-      shouldSendBookingConfirmation && sendAppointmentWhatsApp({ ...shared, business, customerPhone: normalizedPhone, status: "confirmed", request }),
+      settings.send_whatsapp ? getUpdatesLink(business, normalizedPhone) : null,
+      sendOwnerChangeEmail({
+        ownerEmail: owner.user?.email, businessName: business.name, customerName: normalizedName, customerPhone: normalizedPhone, customerEmail: normalizedEmail,
+        serviceName, change: "booked", startAt: appointment.start_at, timezone: business.timezone,
+      }),
+      notifyCustomer({ settings, business, appointment, customer: { name: normalizedName, phone: normalizedPhone, email: normalizedEmail }, serviceName, status: "confirmed", request }),
     ]);
 
     return NextResponse.json({ appointment, managePath: getManagePath(appointment.id), updatesUrl }, { status: 201 });

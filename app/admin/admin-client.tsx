@@ -6,7 +6,8 @@ import { type FormEvent, useState } from "react";
 import { CategoryField } from "@/components/category-field";
 import { describeCategory } from "@/lib/booking/business-type";
 import { createClient } from "@/lib/supabase/client";
-import { BotKey, BusinessWhatsApp } from "./whatsapp-settings";
+import { type Plan, PLAN_KEYS, PLANS } from "@/lib/plans";
+import { BotKey, BusinessPlan } from "./plan-settings";
 
 export type AdminBusiness = {
   id: string;
@@ -14,13 +15,13 @@ export type AdminBusiness = {
   slug: string;
   category: string | null;
   isActive: boolean;
-  whatsAppEnabled: boolean;
+  plan: Plan;
   whatsAppInstance: string | null;
   ownerEmail: string;
   ownerHasSignedIn: boolean;
 };
 
-const EMPTY_FORM = { name: "", category: "", phone: "", timezone: "Asia/Kolkata", ownerName: "", ownerEmail: "" };
+const EMPTY_FORM = { plan: "basic", name: "", category: "", phone: "", timezone: "Asia/Kolkata", ownerName: "", ownerEmail: "" };
 const FIELDS = [
   ["name", "Business name", "text", true],
   ["phone", "Business phone", "tel", false],
@@ -40,7 +41,7 @@ async function send(url: string, method: string, body?: object) {
 
 export default function AdminClient({ email, businesses, botKey }: { email: string; businesses: AdminBusiness[]; botKey: React.ComponentProps<typeof BotKey>["status"] }) {
   const router = useRouter();
-  const [whatsApp, setWhatsApp] = useState<AdminBusiness | null>(null);
+  const [planFor, setPlanFor] = useState<AdminBusiness | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -132,6 +133,12 @@ export default function AdminClient({ email, businesses, botKey }: { email: stri
                 </label>
               ))}
               <CategoryField value={form.category} onChange={(category) => setForm({ ...form, category })} labelClass="grid gap-2 text-xs font-bold text-[#536358]" inputClass={inputClass} />
+              <label className="grid content-start gap-2 text-xs font-bold text-[#536358]">
+                Plan
+                <select value={form.plan} onChange={(event) => setForm({ ...form, plan: event.target.value })} className={inputClass}>
+                  {PLAN_KEYS.map((plan) => <option key={plan} value={plan}>{PLANS[plan].name}</option>)}
+                </select>
+              </label>
               <label className="grid gap-2 text-xs font-bold text-[#536358]">
                 Timezone
                 <select value={form.timezone} onChange={(event) => setForm({ ...form, timezone: event.target.value })} className={inputClass}>
@@ -155,11 +162,11 @@ export default function AdminClient({ email, businesses, botKey }: { email: stri
                 </div>
                 <p className="mt-1 text-sm text-[#66736a]">{describeCategory(business.category)}</p>
                 <p className="mt-4 text-sm">{business.ownerEmail}</p>
-                <p className="mb-6 text-xs text-[#66736a]">{business.ownerHasSignedIn ? "Owner has signed in" : "Owner has not signed in yet"} · WhatsApp {business.whatsAppEnabled ? "on" : "off"}</p>
+                <p className="mb-6 text-xs text-[#66736a]">{business.ownerHasSignedIn ? "Owner has signed in" : "Owner has not signed in yet"} · {PLANS[business.plan].name} plan</p>
                 <div className="mt-auto grid gap-2">
                   <Link href={`/book/${business.slug}`} target="_blank" className={buttonClass}>Booking page ↗</Link>
                   <button type="button" disabled={saving} onClick={() => sendLink(business)} className={buttonClass}>Send login link</button>
-                  <button type="button" disabled={saving} onClick={() => setWhatsApp(business)} className={buttonClass}>WhatsApp booking</button>
+                  <button type="button" disabled={saving} onClick={() => setPlanFor(business)} className={buttonClass}>Change plan</button>
                   <button type="button" disabled={saving} onClick={() => setActive(business, !business.isActive)} className={buttonClass}>{business.isActive ? "Pause bookings" : "Resume bookings"}</button>
                 </div>
               </article>
@@ -168,7 +175,7 @@ export default function AdminClient({ email, businesses, botKey }: { email: stri
         )}
         <BotKey status={botKey} />
       </section>
-      {whatsApp && <BusinessWhatsApp business={whatsApp} onSaved={(text) => { setWhatsApp(null); void run(async () => text); }} onClose={() => setWhatsApp(null)} />}
+      {planFor && <BusinessPlan business={planFor} onSaved={(text) => { setPlanFor(null); void run(async () => text); }} onClose={() => setPlanFor(null)} />}
     </main>
   );
 }

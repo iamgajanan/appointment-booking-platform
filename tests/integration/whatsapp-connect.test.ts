@@ -38,7 +38,7 @@ beforeEach(async () => {
   vi.stubEnv("EVOLUTION_API_KEY", EVOLUTION_KEY);
   vi.stubEnv("WHATSAPP_WEBHOOK_URL", "https://n8n.example.com/webhook/x");
   await signIn(ADMIN);
-  expect((await setWhatsApp({ enabled: true })).status).toBe(200);
+  expect((await setPlan("ai")).status).toBe(200);
   await signIn(OWNER);
 });
 
@@ -49,7 +49,7 @@ async function signIn(user: typeof OWNER) {
 }
 const params = (id = BUSINESS.id) => ({ params: Promise.resolve({ id }) });
 const request = (body: object = {}) => new Request("http://localhost/", { method: "POST", body: JSON.stringify(body) });
-const setWhatsApp = (whatsApp: object) => updateBusiness(request({ whatsApp }), params());
+const setPlan = (plan: string, instance = "") => updateBusiness(request({ plan, instance }), params());
 const status = async () => (await getStatus(request(), params())).json();
 const savedInstance = async () => (await supabase.db.query<{ whatsapp_instance: string | null }>("select whatsapp_instance from businesses where id = $1", [BUSINESS.id])).rows[0].whatsapp_instance;
 const only = () => {
@@ -100,10 +100,13 @@ describe("connecting a business's own WhatsApp number", () => {
     await signIn(ADMIN);
     // Saving again without a change keeps the owner's number.
     const before = await savedInstance();
-    await setWhatsApp({ enabled: true });
+    await setPlan("ai");
     expect(await savedInstance()).toBe(before);
     expect(evolution.instances.size).toBe(1);
-    await setWhatsApp({ enabled: false });
+    // Dropping only the assistant keeps the number connected.
+    await setPlan("messages");
+    expect(await savedInstance()).toBe(before);
+    await setPlan("basic");
     expect(evolution.instances.size).toBe(0);
     await signIn(OWNER);
     expect((await connect(request(), params())).status).toBe(403);
@@ -112,7 +115,7 @@ describe("connecting a business's own WhatsApp number", () => {
   it("only signs out an instance that was set up by hand", async () => {
     evolution.instances.set("omnidecoder", { name: "omnidecoder", state: "open", ownerJid: "911111111111@s.whatsapp.net" });
     await signIn(ADMIN);
-    await setWhatsApp({ enabled: true, instance: "omnidecoder" });
+    await setPlan("ai", "omnidecoder");
     await signIn(OWNER);
     expect(await status()).toEqual({ state: "connected", number: "+911111111111" });
     await disconnect(request(), params());

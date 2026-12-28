@@ -14,7 +14,7 @@ export const maxDuration = 60;
 type Params = { params: Promise<{ id: string }> };
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
-/** Runs `action` for the owner of a business that has WhatsApp booking turned on. */
+/** Runs `action` for the owner of a business whose plan includes WhatsApp. */
 async function forOwner({ params }: Params, action: (business: { id: string; instance: string }) => Promise<Response>) {
   const { id } = await params;
   const supabase = await createClient();
@@ -23,7 +23,7 @@ async function forOwner({ params }: Params, action: (business: { id: string; ins
 
   const { data: business } = await supabase.from("businesses").select("id, whatsapp_enabled, whatsapp_instance").eq("id", id).eq("owner_id", user.id).maybeSingle();
   if (!business) return fail("Business not found", 404);
-  if (!business.whatsapp_enabled || !business.whatsapp_instance) return fail("WhatsApp booking is not turned on for this business", 403);
+  if (!business.whatsapp_enabled || !business.whatsapp_instance) return fail("WhatsApp is not in your plan", 403);
   if (!isEvolutionConfigured()) return fail("WhatsApp connections are not set up yet. Please contact Appointly", 503);
 
   try {

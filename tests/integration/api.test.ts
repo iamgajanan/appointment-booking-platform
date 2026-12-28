@@ -594,15 +594,27 @@ describe("platform admin APIs", () => {
     expect((await setBusinessActive(request({ isActive: true }), params("x"))).status).toBe(404);
   });
 
-  it("set up WhatsApp for one business per instance", async () => {
+  it("set the plan, with one WhatsApp connection per business", async () => {
     await signIn(ADMIN);
-    const set = (whatsApp: object, id = BUSINESS.id) => setBusinessActive(request({ whatsApp }), params(id));
-    expect((await set({ enabled: "yes", instance: "clinic" })).status).toBe(400);
-    expect((await set({ enabled: true, instance: " clinic " })).status).toBe(200);
-    expect((await set({ enabled: true, instance: "clinic" }, OTHER_BUSINESS.id)).status).toBe(409);
-    const { rows } = await supabase.db.query("select whatsapp_enabled, whatsapp_instance, is_active from businesses where id = $1", [BUSINESS.id]);
-    expect(rows).toEqual([{ whatsapp_enabled: true, whatsapp_instance: "clinic", is_active: true }]);
-    expect((await set({ enabled: false, instance: "" })).status).toBe(200);
+    const set = (change: object, id = BUSINESS.id) => setBusinessActive(request(change), params(id));
+    expect((await set({ plan: "gold" })).status).toBe(400);
+    expect((await set({ plan: "toString" })).status).toBe(400);
+    expect((await set({ plan: "ai", instance: " clinic " })).status).toBe(200);
+    expect((await set({ plan: "messages", instance: "clinic" }, OTHER_BUSINESS.id)).status).toBe(409);
+    const saved = async () => (await supabase.db.query("select plan, whatsapp_enabled, whatsapp_instance, is_active from businesses where id = $1", [BUSINESS.id])).rows[0];
+    expect(await saved()).toEqual({ plan: "ai", whatsapp_enabled: true, whatsapp_instance: "clinic", is_active: true });
+    expect((await set({ plan: "basic", instance: "clinic" })).status).toBe(200);
+    expect(await saved()).toEqual({ plan: "basic", whatsapp_enabled: false, whatsapp_instance: null, is_active: true });
+    await signIn(OWNER);
+    expect((await set({ plan: "ai" })).status).toBe(404);
+  });
+
+  it("choose the plan when adding a business", async () => {
+    await signIn(ADMIN);
+    expect((await addBusiness(request({ ...details, plan: "gold" }))).status).toBe(400);
+    const { business } = await (await addBusiness(request({ ...details, plan: "messages" }))).json();
+    const { rows } = await supabase.db.query("select plan, whatsapp_enabled, whatsapp_instance from businesses where id = $1", [business.id]);
+    expect(rows).toEqual([{ plan: "messages", whatsapp_enabled: true, whatsapp_instance: expect.stringMatching(/^appointly-/) }]);
   });
 
   it("send a reset to active owners, and a fresh invitation to owners who never signed in", async () => {
@@ -635,7 +647,7 @@ describe("POST /api/bot/whatsapp", () => {
     await signIn(ADMIN);
     key = (await (await createBotKey()).json()).key;
     cookieJar.clear();
-    await supabase.db.query("update businesses set whatsapp_enabled = true, whatsapp_instance = 'asha-clinic' where id = $1", [BUSINESS.id]);
+    await supabase.db.query("update businesses set plan = 'ai', whatsapp_enabled = true, whatsapp_instance = 'asha-clinic' where id = $1", [BUSINESS.id]);
   });
 
   it("needs the current key", async () => {
@@ -655,11 +667,22 @@ describe("POST /api/bot/whatsapp", () => {
   it("answers only for a business with WhatsApp on", async () => {
     expect(await ask("business")).toMatchObject({ ok: true, enabled: true, businessName: BUSINESS.name, acceptingBookings: true, openingHours: expect.stringContaining("Monday: 09:00 to 17:00") });
     expect(await ask("business", {}, { instance: "unknown" })).toMatchObject({ ok: false, enabled: false });
-    await supabase.db.query("update businesses set whatsapp_enabled = false where id = $1", [BUSINESS.id]);
+    await supabase.db.query("update businesses set plan = 'basic', whatsapp_enabled = false where id = $1", [BUSINESS.id]);
     expect(await ask("book", booking)).toMatchObject({ ok: false, enabled: false });
     expect((await ask("nonsense")).status).toBe(400);
     expect((await ask("toString")).status).toBe(400);
     expect((await ask("list", {}, { phone: "me" })).status).toBe(400);
+  });
+
+  it("says nothing unless the plan and the owner both allow the AI receptionist", async () => {
+    await supabase.db.query("update businesses set plan = 'messages' where id = $1", [BUSINESS.id]);
+    for (const action of ["business", "times", "book", "list"]) expect(await ask(action, booking), action).toMatchObject({ ok: false, enabled: false });
+    await supabase.db.query("update businesses set plan = 'ai' where id = $1", [BUSINESS.id]);
+    await supabase.db.query("insert into business_notification_settings (business_id, ai_receptionist) values ($1, false)", [BUSINESS.id]);
+    expect(await ask("book", booking)).toMatchObject({ ok: false, enabled: false });
+    // They still count as someone who wrote first, so confirmations can reach them.
+    expect((await supabase.db.query("select phone from whatsapp_contacts")).rows).toEqual([{ phone: PATIENT }]);
+    expect((await supabase.db.query("select 1 from appointments")).rows).toHaveLength(0);
   });
 
   it("books a free time with the patient's reason, and tells the owner", async () => {
@@ -747,7 +770,7 @@ describe("POST /api/bot/whatsapp", () => {
   });
 
   it("cannot reach another business's appointments, and limits how many one patient holds", async () => {
-    await supabase.db.query("update businesses set whatsapp_enabled = true, whatsapp_instance = 'other' where id = $1", [OTHER_BUSINESS.id]);
+    await supabase.db.query("update businesses set plan = 'ai', whatsapp_enabled = true, whatsapp_instance = 'other' where id = $1", [OTHER_BUSINESS.id]);
     const { appointmentId } = await ask("book", booking);
     expect(await ask("cancel", { appointmentId }, { instance: "other" })).toMatchObject({ ok: false });
     for (const time of ["11:00", "11:30", "12:00", "12:30"]) expect(await ask("book", { ...booking, time })).toMatchObject({ ok: true });

@@ -4,23 +4,25 @@ import { type FormEvent, useState } from "react";
 import { Modal } from "@/components/dashboard/modal";
 import { failure, inputClass, labelClass, mutedText, Notice, type NoticeState, primaryButton, secondaryButton, sendJson } from "@/components/dashboard/ui";
 import { formatDateTime } from "@/lib/format";
+import { includesWhatsApp, type Plan, PLAN_KEYS, PLANS } from "@/lib/plans";
 import type { AdminBusiness } from "./admin-client";
 
 type BusinessProps = { business: AdminBusiness; onSaved: (message: string) => void; onClose: () => void };
 
-export function BusinessWhatsApp({ business, onSaved, onClose }: BusinessProps) {
-  const [enabled, setEnabled] = useState(business.whatsAppEnabled);
+export function BusinessPlan({ business, onSaved, onClose }: BusinessProps) {
+  const [plan, setPlan] = useState<Plan>(business.plan);
   const [instance, setInstance] = useState(business.whatsAppInstance?.startsWith("appointly-") ? "" : business.whatsAppInstance ?? "");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<NoticeState>(null);
+  const losesWhatsApp = includesWhatsApp(business.plan) && !includesWhatsApp(plan);
 
   async function save(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
     setNotice(null);
     try {
-      await sendJson(`/api/admin/businesses/${business.id}`, "PATCH", { whatsApp: { enabled, instance } });
-      onSaved(enabled ? `WhatsApp booking is on for ${business.name}.` : `WhatsApp booking is off for ${business.name}.`);
+      await sendJson(`/api/admin/businesses/${business.id}`, "PATCH", { plan, instance });
+      onSaved(`${business.name} is on the ${PLANS[plan].name} plan.`);
     } catch (error) {
       setNotice(failure(error));
       setSaving(false);
@@ -28,14 +30,25 @@ export function BusinessWhatsApp({ business, onSaved, onClose }: BusinessProps) 
   }
 
   return (
-    <Modal title={`WhatsApp for ${business.name}`} onClose={onClose}>
+    <Modal title={`Plan for ${business.name}`} onClose={onClose}>
       <form onSubmit={save} className="grid gap-4">
-        <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-[#e2e9df] p-4 text-sm font-semibold">
-          Customers can book on WhatsApp
-          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} className="h-5 w-5 accent-[#315c39]" />
-        </label>
-        <label className={labelClass}>Existing Evolution instance (optional)<input maxLength={100} autoCapitalize="none" autoComplete="off" value={instance} onChange={(event) => setInstance(event.target.value)} className={inputClass} /></label>
-        <p className={`text-sm ${mutedText}`}>Leave this empty: the owner connects their own number from the WhatsApp page in their dashboard. Fill it in only for a number you set up in Evolution yourself. Turning WhatsApp off disconnects a number the owner connected.</p>
+        <fieldset className="grid gap-3">
+          <legend className="sr-only">Plan</legend>
+          {PLAN_KEYS.map((key) => (
+            <label key={key} className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 ${plan === key ? "border-[#5d8a60] bg-[#f3f8f0]" : "border-[#e2e9df]"}`}>
+              <input type="radio" name="plan" aria-label={PLANS[key].name} checked={plan === key} onChange={() => setPlan(key)} className="mt-1 h-4 w-4 accent-[#315c39]" />
+              <span><span className="block text-sm font-semibold">{PLANS[key].name}</span><span className={`block text-sm ${mutedText}`}>{PLANS[key].description}</span></span>
+            </label>
+          ))}
+        </fieldset>
+        {losesWhatsApp && <p className="rounded-2xl bg-[#fff6e0] px-4 py-3 text-sm text-[#6f4b0c]">This disconnects their WhatsApp number. They must connect it again if you change the plan back.</p>}
+        {includesWhatsApp(plan) && (
+          <details className="text-sm">
+            <summary className="cursor-pointer py-2 font-semibold">Use a number I set up in Evolution</summary>
+            <label className={`mt-2 ${labelClass}`}>Existing Evolution instance (optional)<input maxLength={100} autoCapitalize="none" autoComplete="off" value={instance} onChange={(event) => setInstance(event.target.value)} className={inputClass} /></label>
+            <p className={`mt-2 ${mutedText}`}>Usually empty: the owner connects their own number from their dashboard.</p>
+          </details>
+        )}
         <Notice notice={notice} />
         <button type="submit" disabled={saving} className={primaryButton}>{saving ? "Saving…" : "Save"}</button>
       </form>
