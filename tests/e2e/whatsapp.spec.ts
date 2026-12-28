@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ADMIN, BUSINESS, OWNER } from "../support/fixtures.mjs";
+import { ADMIN, BUSINESS, indiaDate, OWNER } from "../support/fixtures.mjs";
 import { EVOLUTION_URL, SUPABASE_URL } from "./urls";
 
 test("an owner links their own number from their dashboard", async ({ page, browser, request }) => {
@@ -44,6 +44,17 @@ test("an owner links their own number from their dashboard", async ({ page, brow
   // The page notices by itself when the phone finishes.
   await request.post(`${EVOLUTION_URL}/test/scan`);
   await expect(page.getByRole("heading", { name: "+919812345678" })).toBeVisible({ timeout: 15_000 });
+  // Customers who book on the website are invited to start the chat themselves.
+  const customer = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await customer.goto(`/book/${BUSINESS.slug}`);
+  await customer.getByLabel("Choose date").fill(indiaDate(5));
+  await customer.getByRole("button", { name: /^\d+:\d+/ }).first().click();
+  await customer.getByPlaceholder("Full name").fill("Asha Rao");
+  await customer.getByPlaceholder("Phone number").fill("9876543210");
+  await customer.getByRole("button", { name: /Confirm appointment/ }).click();
+  await expect(customer.getByRole("link", { name: "Get updates on WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/919812345678\?text=/);
+  if (process.env.SHOTS) await customer.screenshot({ path: `${process.env.SHOTS}/updates.png` });
+
   page.on("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByRole("button", { name: "Connect WhatsApp" })).toBeVisible();

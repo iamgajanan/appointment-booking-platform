@@ -12,6 +12,9 @@ import { sendOwnerChangeEmail } from "@/lib/notifications/email";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isUuid } from "@/lib/uuid";
+import { describeNotice } from "@/lib/notifications/whatsapp";
+import { readCommand, recordContact } from "@/lib/whatsapp/contacts";
+import { sendWhatsAppText } from "@/lib/whatsapp/evolution";
 import { isBotRequest, recordBotUse } from "@/lib/whatsapp/bot-key";
 import { isSamePhone, isWhatsAppNumber } from "@/lib/whatsapp/phone";
 
@@ -22,7 +25,7 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 type AdminClient = ReturnType<typeof createAdminClient>;
 type Business = { id: string; owner_id: string; name: string; category: string | null; timezone: string; phone: string | null; address: string | null; is_active: boolean };
 type Service = { id: string; name: string; duration_minutes: number; price: number };
-type Context = { supabase: AdminClient; business: Business; phone: string; body: Record<string, unknown>; request: Request };
+type Context = { supabase: AdminClient; business: Business; phone: string; instance: string; body: Record<string, unknown>; request: Request };
 
 /** An answer for the assistant to act on. Refusals are normal answers, so they are not HTTP errors. */
 const answer = (body: object) => NextResponse.json({ ok: true, ...body });
@@ -55,7 +58,7 @@ export async function POST(request: Request) {
     if (!business) return refuse("WhatsApp booking is off for this number", { enabled: false });
     if (!(await checkRateLimit(request, RATE_LIMITS.whatsAppCustomer, `${business.id}:${phone}`)).allowed) return refuse("Too many requests. Ask the customer to try again in a few minutes");
 
-    return await action({ supabase, business: { ...business, timezone: business.timezone || "UTC" }, phone, body, request });
+    return await action({ supabase, business: { ...business, timezone: business.timezone || "UTC" }, phone, instance, body, request });
   } catch (error) {
     await reportFailure("Answer WhatsApp assistant", { error });
     return NextResponse.json({ ok: false, message: "Something went wrong. Nothing was changed. Ask the customer to try again later" }, { status: 503 });
@@ -64,7 +67,29 @@ export async function POST(request: Request) {
 
 const ACTIONS = { business: describeBusiness, times: listTimes, book, list: listAppointments, move, cancel };
 
-async function describeBusiness({ supabase, business }: Context) {
+/** Remembers who wrote. STOP and START are answered here, not by the AI, so they always work. */
+async function handleIncoming({ supabase, business, phone, body, instance }: Context) {
+  const command = readCommand(text(body.message));
+  await recordContact(supabase, business.id, phone, command ? { opted_out_at: command === "stop" ? new Date().toISOString() : null } : {});
+  if (!command) return false;
+
+  let reply = `You will get no more updates from *${business.name}* here. Reply START to get them again.`;
+  if (command === "start") {
+    const [next] = await loadUpcoming({ supabase, business, phone });
+    const { data: service } = next?.service_id ? await supabase.from("services").select("name").eq("id", next.service_id).maybeSingle() : { data: null };
+    reply = next
+      ? describeNotice({ business, customerName: next.customer_name, serviceName: service?.name ?? next.reason, startAt: next.start_at, status: "confirmed" })
+      : `You will now get appointment updates from *${business.name}* here. Reply STOP to end them.`;
+  }
+  await sendWhatsAppText(instance, phone, reply).catch((error) => reportFailure("Answer STOP or START", { error }));
+  return true;
+}
+
+async function describeBusiness(context: Context) {
+  const { supabase, business } = context;
+  // `enabled: false` tells the workflow to say nothing more.
+  if (await handleIncoming(context)) return answer({ enabled: false });
+
   const today = todayIn(business.timezone);
   const [services, hours, closures, settings] = await Promise.all([
     loadServices(supabase, business.id),
@@ -157,10 +182,10 @@ async function chooseSlot(context: Context, serviceId: string | null) {
   return { refusal: refuse(`${time} on ${found.day} is not free. Nothing was booked`, { nearestFreeTimes: nearest }) };
 }
 
-async function loadUpcoming({ supabase, business, phone }: Context) {
+async function loadUpcoming({ supabase, business, phone }: Pick<Context, "supabase" | "business" | "phone">) {
   const { data, error } = await supabase
     .from("appointments")
-    .select("id, customer_name, customer_phone, reason, start_at")
+    .select("id, customer_name, customer_phone, service_id, reason, start_at")
     .eq("business_id", business.id)
     .in("status", ["pending", "confirmed"])
     .gt("start_at", new Date().toISOString())

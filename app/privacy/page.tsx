@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       intro="Appointly is a booking service. Businesses use it to take appointments, and their customers use it to book them. This page explains what we collect and what happens to it."
     >
       <h2>If you book an appointment</h2>
-      <p>We collect your name, your phone number, your email address if you give one, and the business, service and time you chose. The service you book can say something about you, such as a visit to a clinic, so please don&apos;t add details the form doesn&apos;t ask for. If you book on WhatsApp, we also keep the reason you give for your visit, so the business can prepare.</p>
+      <p>We collect your name, your phone number, your email address if you give one, and the business, service and time you chose. The service you book can say something about you, such as a visit to a clinic, so please don&apos;t add details the form doesn&apos;t ask for. If you book on WhatsApp, we also keep the reason you give for your visit, so the business can prepare. We remember which numbers have messaged each business on WhatsApp, and which have asked us to stop.</p>
       <p>This information goes to the business you book with. That business decides how it uses it, and its own privacy practices apply too.</p>
 
       <h2>If you have a business account</h2>
@@ -24,7 +24,7 @@ export default function PrivacyPage() {
       <h2>What we use it for</h2>
       <ul>
         <li>Taking, showing, changing and cancelling appointments</li>
-        <li>Sending confirmations, changes and reminders by email, and on WhatsApp or by text message if you gave a phone number</li>
+        <li>Sending confirmations, changes and reminders by email, on WhatsApp if you have messaged the business there, and by text message if you gave a phone number. Reply STOP on WhatsApp to end them</li>
         <li>Signing you in and keeping accounts separate</li>
         <li>Finding faults and stopping misuse</li>
       </ul>

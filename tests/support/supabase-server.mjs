@@ -76,7 +76,7 @@ function buildQuery(method, table, searchParams, body, prefer) {
   let conflict = "";
   if (prefer.includes("resolution=merge-duplicates")) {
     const updates = columns.map((column) => `${identifier(column)} = excluded.${identifier(column)}`);
-    conflict = ` on conflict (${identifier(searchParams.get("on_conflict"))}) do update set ${updates.join(", ")}`;
+    conflict = ` on conflict (${searchParams.get("on_conflict").split(",").map(identifier).join(", ")}) do update set ${updates.join(", ")}`;
   }
   return {
     sql: `insert into ${target} (${columns.map(identifier).join(", ")}) values ${values.join(", ")}${conflict}${returning}`,

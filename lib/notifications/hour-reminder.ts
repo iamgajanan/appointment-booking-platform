@@ -1,7 +1,7 @@
 import { formatDateTime } from "@/lib/format";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { isSmsConfigured, sendSms } from "@/lib/notifications/sms";
-import { greetingName, plain, sendAppointmentWhatsApp, type WhatsAppBusiness, whatsAppTarget } from "@/lib/notifications/whatsapp";
+import { greetingName, plain, sendAppointmentWhatsApp, findWhatsAppTarget, type WhatsAppBusiness } from "@/lib/notifications/whatsapp";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { toWhatsAppNumber } from "@/lib/whatsapp/phone";
 
@@ -34,7 +34,7 @@ export function describeSms(business: WhatsAppBusiness, customerName: string, st
 /** Reminds one customer on WhatsApp and by SMS, once. */
 export async function sendHourReminder(supabase: ReturnType<typeof createAdminClient>, business: WhatsAppBusiness, appointment: Appointment, serviceName: string | null) {
   const sms = smsNumber(appointment.customer_phone, business.timezone || "Asia/Kolkata");
-  if (!sms && !whatsAppTarget(business, appointment.customer_phone)) return false;
+  if (!sms && !(await findWhatsAppTarget(business, appointment.customer_phone))) return false;
 
   // The unique claim stops two runs from both sending.
   const { data: claim } = await supabase.from("notification_logs").insert({ appointment_id: appointment.id, notification_type: HOUR_REMINDER }).select("id").maybeSingle();

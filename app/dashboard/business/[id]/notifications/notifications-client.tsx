@@ -10,7 +10,7 @@ const EMAILS = [
   ["email_booking_confirmation", "Booking confirmation", "Sent as soon as a customer books."],
   ["email_status_updates", "Changes and cancellations", "Sent when an appointment is moved, cancelled or completed."],
   ["email_reminders", "Reminder", "Sent before the appointment, at the time you choose below."],
-  ["hour_reminder", "Reminder 1 hour before", "Sent on WhatsApp if your number is connected, and by SMS where available. Never by email."],
+  ["hour_reminder", "Reminder 1 hour before", "Sent on WhatsApp to customers who have messaged your number, and by SMS where available. Turn it off to send the WhatsApp reminder with the earlier one instead."],
 ] as const;
 const REMINDER_HOURS = [1, 2, 6, 12, 24, 48, 72];
 
@@ -42,7 +42,7 @@ export default function NotificationsClient({ businessId, ownerEmail, initialSet
 
   return (
     <>
-      <PageHeader title="Notifications" description="Choose which messages your customers get. They go by email, and also on WhatsApp if your number is connected." />
+      <PageHeader title="Notifications" description="Choose which messages your customers get. They go by email, and on WhatsApp to customers who have messaged your number." />
       <Notice notice={notice} />
       <div className="grid items-start gap-5 lg:grid-cols-[1.4fr_1fr]">
         <form onSubmit={save} className={cardClass}>

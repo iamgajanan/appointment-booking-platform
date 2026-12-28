@@ -1,4 +1,26 @@
--- A second reminder, one hour before, on WhatsApp and by SMS. On unless the business turns it off.
+-- Who has written to each business on WhatsApp. We message nobody else, and nobody who said STOP.
+-- Only the server reads or writes this.
+create table if not exists public.whatsapp_contacts (
+  business_id uuid not null references public.businesses(id) on delete cascade,
+  phone text not null check (phone ~ '^[0-9]{8,15}$'),
+  first_message_at timestamptz not null default now(),
+  last_message_at timestamptz not null default now(),
+  opted_out_at timestamptz,
+  primary key (business_id, phone)
+);
+alter table public.whatsapp_contacts enable row level security;
+revoke all on public.whatsapp_contacts from anon, authenticated;
+grant all on public.whatsapp_contacts to service_role;
+
+-- Customers who booked on WhatsApp have already written.
+insert into public.whatsapp_contacts (business_id, phone, first_message_at, last_message_at)
+select business_id, regexp_replace(customer_phone, '[^0-9]', '', 'g'), min(created_at), max(created_at)
+from public.appointments
+where source = 'whatsapp' and regexp_replace(customer_phone, '[^0-9]', '', 'g') ~ '^[0-9]{8,15}$'
+group by 1, 2
+on conflict do nothing;
+
+-- A reminder one hour before, on WhatsApp and by SMS. On unless the business turns it off.
 alter table public.business_notification_settings
   add column if not exists hour_reminder boolean not null default true;
 
@@ -21,7 +43,11 @@ begin
       and (
         (
           coalesce(n.email_reminders, true)
-          and (a.customer_email is not null or (b.whatsapp_enabled and a.customer_phone is not null))
+          and (
+            a.customer_email is not null
+            -- WhatsApp gets only one reminder: the one an hour before, when that is on.
+            or (b.whatsapp_enabled and a.customer_phone is not null and not coalesce(n.hour_reminder, true))
+          )
           and a.start_at - make_interval(hours => coalesce(n.reminder_hours, 24)) <= now()
           and a.created_at <= a.start_at - make_interval(hours => coalesce(n.reminder_hours, 24))
           and not exists (

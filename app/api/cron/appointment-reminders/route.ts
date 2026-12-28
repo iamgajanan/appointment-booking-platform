@@ -3,7 +3,7 @@ import { getManageUrl } from "@/lib/booking/manage-link";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
 import { isHourReminderDue, sendHourReminder } from "@/lib/notifications/hour-reminder";
-import { sendAppointmentWhatsApp, whatsAppTarget } from "@/lib/notifications/whatsapp";
+import { findWhatsAppTarget, sendAppointmentWhatsApp } from "@/lib/notifications/whatsapp";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -86,17 +86,16 @@ export async function GET(request: Request) {
       continue;
     }
 
-    // Set to one hour before, this reminder leaves WhatsApp to the hour reminder above.
-    const phone = hourReminder && reminderHours === 1 ? null : appointment.customer_phone;
-    if (!business || (!appointment.customer_email && !whatsAppTarget(business, phone))) {
-      skipped += 1;
-      continue;
-    }
-
+    // One WhatsApp reminder is enough. The one an hour before is it, unless the business turned that off.
+    const phone = hourReminder ? null : appointment.customer_phone;
     const reminderDueAt = new Date(new Date(appointment.start_at).getTime() - reminderHours * 60 * 60 * 1000);
     // The scheduler can run many hours late, so an overdue reminder is still sent while the
     // appointment is ahead. Someone who booked after it was due just got a confirmation instead.
     if (reminderDueAt > now || new Date(appointment.created_at) > reminderDueAt) {
+      skipped += 1;
+      continue;
+    }
+    if (!business || (!appointment.customer_email && !(await findWhatsAppTarget(business, phone)))) {
       skipped += 1;
       continue;
     }

@@ -1,11 +1,13 @@
 import { formatDateTime } from "@/lib/format";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
-import { EvolutionError, isEvolutionConfigured, sendWhatsAppText } from "@/lib/whatsapp/evolution";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { mayMessage, UPDATES_REQUEST } from "@/lib/whatsapp/contacts";
+import { EvolutionError, getWhatsAppStatus, isEvolutionConfigured, sendWhatsAppText } from "@/lib/whatsapp/evolution";
 import { toWhatsAppNumber } from "@/lib/whatsapp/phone";
 
 /** Columns every caller loads from `businesses`. */
-export type WhatsAppBusiness = { name: string; timezone?: string | null; whatsapp_enabled?: boolean | null; whatsapp_instance?: string | null };
+export type WhatsAppBusiness = { id: string; name: string; timezone?: string | null; whatsapp_enabled?: boolean | null; whatsapp_instance?: string | null };
 
 type Notice = {
   business: WhatsAppBusiness;
@@ -47,19 +49,49 @@ export function describeNotice({ business, customerName, serviceName, startAt, s
     ...(serviceName ? [`What: ${plain(serviceName)}`] : []),
     "",
     status === "cancelled" ? "Reply here to book another time." : "To change or cancel it, reply here.",
+    "Reply STOP for no more updates.",
   ].join("\n");
 }
 
-/** Where to send this customer's messages, or null when the business or the number can't use WhatsApp. */
-export function whatsAppTarget(business: WhatsAppBusiness, phone: string | null | undefined) {
+function possibleTarget(business: WhatsAppBusiness, phone: string | null | undefined) {
   const number = toWhatsAppNumber(phone, business.timezone || "Asia/Kolkata");
   return business.whatsapp_enabled && business.whatsapp_instance && number && isEvolutionConfigured() ? { instance: business.whatsapp_instance, number } : null;
 }
 
+/**
+ * Where to send this customer's messages, or null when we may not. People must have written to the business
+ * first: WhatsApp blocks numbers that message strangers, and a number typed on the website may be someone else's.
+ */
+export async function findWhatsAppTarget(business: WhatsAppBusiness, phone: string | null | undefined) {
+  const target = possibleTarget(business, phone);
+  if (!target) return null;
+  try {
+    return (await mayMessage(createAdminClient(), business.id, target.number)) ? target : null;
+  } catch (error) {
+    await reportFailure("Check WhatsApp contact", { error });
+    return null;
+  }
+}
+
+/** A link that opens a chat with the business, for a customer who has not written to it yet. Never throws. */
+export async function getUpdatesLink(business: WhatsAppBusiness, phone: string | null | undefined) {
+  const target = possibleTarget(business, phone);
+  if (!target) return null;
+  try {
+    if (await mayMessage(createAdminClient(), business.id, target.number)) return null;
+    const status = await getWhatsAppStatus(target.instance, 4_000);
+    return status.state === "connected" && status.number ? `https://wa.me/${status.number.slice(1)}?text=${encodeURIComponent(UPDATES_REQUEST)}` : null;
+  } catch (error) {
+    await reportFailure("Make WhatsApp updates link", { error });
+    return null;
+  }
+}
+
 /** Messages the customer from the business's own number. `retry` says whether trying again later could work. Never throws. */
 export async function sendAppointmentWhatsApp({ customerPhone, request, ...notice }: Notice): Promise<{ sent: boolean; retry: boolean }> {
-  const target = whatsAppTarget(notice.business, customerPhone);
-  if (!target || !Object.hasOwn(INTROS, notice.status) || Date.parse(notice.startAt) <= Date.now()) return { sent: false, retry: false };
+  if (!Object.hasOwn(INTROS, notice.status) || Date.parse(notice.startAt) <= Date.now()) return { sent: false, retry: false };
+  const target = await findWhatsAppTarget(notice.business, customerPhone);
+  if (!target) return { sent: false, retry: false };
 
   try {
     if (request && !(await checkRateLimit(request, RATE_LIMITS.whatsAppNotice, `${target.instance}:${target.number}`)).allowed) return { sent: false, retry: false };
