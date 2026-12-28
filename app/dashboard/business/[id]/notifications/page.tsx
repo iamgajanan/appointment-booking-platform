@@ -6,7 +6,7 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   const { supabase, user } = await requireOwnedBusiness(id);
   const { data, error } = await supabase
     .from("business_notification_settings")
-    .select("email_booking_confirmation, email_status_updates, email_reminders, reminder_hours")
+    .select("email_booking_confirmation, email_status_updates, email_reminders, reminder_hours, hour_reminder")
     .eq("business_id", id)
     .maybeSingle();
   if (error) throw new Error("Unable to load email settings");

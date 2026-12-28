@@ -60,13 +60,13 @@ function toConnecting(code: QrCode | undefined): WhatsAppStatus {
   return { state: "connecting", qr, pairingCode: code?.pairingCode ?? null };
 }
 
-export async function getWhatsAppStatus(instance: string): Promise<WhatsAppStatus> {
+export async function getWhatsAppStatus(instance: string, timeout = TIMEOUT_MS): Promise<WhatsAppStatus> {
   const name = encodeURIComponent(instance);
   try {
-    const { instance: current } = await call(`/instance/connectionState/${name}`);
+    const { instance: current } = await call(`/instance/connectionState/${name}`, "GET", undefined, timeout);
     if (current?.state === "connecting") return toConnecting(await call(`/instance/connect/${name}`));
     if (current?.state !== "open") return { state: "disconnected" };
-    const [details] = await call(`/instance/fetchInstances?instanceName=${name}`);
+    const [details] = await call(`/instance/fetchInstances?instanceName=${name}`, "GET", undefined, timeout);
     const digits = String(details?.ownerJid ?? "").split(/[@:]/)[0];
     return { state: "connected", number: /^\d+$/.test(digits) ? `+${digits}` : null };
   } catch (error) {

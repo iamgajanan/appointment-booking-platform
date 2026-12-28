@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       intro="Appointly is a booking service. Businesses use it to take appointments, and their customers use it to book them. This page explains what we collect and what happens to it."
     >
       <h2>If you book an appointment</h2>
-      <p>We collect your name, your phone number, your email address if you give one, and the business, service and time you chose. The service you book can say something about you, such as a visit to a clinic, so please don&apos;t add details the form doesn&apos;t ask for. If you book on WhatsApp, we also keep the reason you give for your visit, so the business can prepare.</p>
+      <p>We collect your name, your phone number, your email address if you give one, and the business, service and time you chose. The service you book can say something about you, such as a visit to a clinic, so please don&apos;t add details the form doesn&apos;t ask for. If you book on WhatsApp, we also keep the reason you give for your visit, so the business can prepare. We remember which numbers have messaged each business on WhatsApp, and which have asked us to stop.</p>
       <p>This information goes to the business you book with. That business decides how it uses it, and its own privacy practices apply too.</p>
 
       <h2>If you have a business account</h2>
@@ -24,7 +24,7 @@ export default function PrivacyPage() {
       <h2>What we use it for</h2>
       <ul>
         <li>Taking, showing, changing and cancelling appointments</li>
-        <li>Sending confirmations, changes and reminders by email, and on WhatsApp if the business uses it</li>
+        <li>Sending confirmations, changes and reminders by email, on WhatsApp if you have messaged the business there, and by text message if you gave a phone number. Reply STOP on WhatsApp to end them</li>
         <li>Signing you in and keeping accounts separate</li>
         <li>Finding faults and stopping misuse</li>
       </ul>
@@ -39,6 +39,7 @@ export default function PrivacyPage() {
         <li><strong>Vercel</strong> runs the website, and may process requests in the United States and other countries.</li>
         <li><strong>Resend</strong> delivers our emails, so it handles your email address and the appointment details in the message</li>
         <li><strong>WhatsApp and OpenAI</strong> handle your messages when you book through a business&apos;s WhatsApp assistant, including the reason you give for your visit. If the business uses WhatsApp, it also carries your confirmations, changes and reminders, even when you booked on the website</li>
+        <li><strong>SMS Gateway</strong> and our mobile operator deliver reminder text messages, so they handle your phone number, your name, and the business and time in the message</li>
         <li><strong>Sentry</strong> receives error reports in the United States. We remove names, contact details and form contents before sending them</li>
       </ul>
       <p>These services also keep technical logs, which can include your internet (IP) address. To stop misuse, we count requests from each address, using only a scrambled version of it over periods of up to an hour.</p>

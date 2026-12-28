@@ -41,6 +41,8 @@ beforeEach(async () => {
   evolution.messages.length = 0;
   evolution.instances.set("appointly-1", { name: "appointly-1", state: "open" });
   await supabase.db.query("update businesses set whatsapp_enabled = true, whatsapp_instance = 'appointly-1' where id = $1", [BUSINESS.id]);
+  // These people have written to the business before.
+  await wrote("919975081343", "919876543210", "919975080000");
   cookieJar.clear();
   resetMemoryRateLimits();
   vi.mocked(Sentry.captureException).mockReset();
@@ -54,6 +56,9 @@ beforeEach(async () => {
   vi.stubEnv("WHATSAPP_WEBHOOK_URL", "https://n8n.example.com/webhook/x");
 });
 
+async function wrote(...phones: string[]) {
+  for (const phone of phones) await supabase.db.query("insert into whatsapp_contacts (business_id, phone) values ($1, $2)", [BUSINESS.id, phone]);
+}
 const post = (body: object, headers = {}) => new Request("http://localhost/", { method: "POST", headers, body: JSON.stringify(body) });
 const book = (changes: object = {}) =>
   createBooking(post({ slug: BUSINESS.slug, serviceId: SERVICE.id, customerName: "Gajanan Shinde", customerPhone: "9975081343", startAt: indiaTime(day, "10:30"), endAt: indiaTime(day, "11:00"), ...changes }));
@@ -67,7 +72,7 @@ describe("WhatsApp messages to customers", () => {
   it("confirms a website booking from the business's number, naming the business", async () => {
     expect((await book()).status).toBe(201);
     expect(evolution.messages).toEqual([expect.objectContaining({ instance: "appointly-1", number: "919975081343" })]);
-    expect(texts()[0]).toMatch(/^Hi Gajanan Shinde,\n\nYour appointment at \*Asha Dental\* is confirmed\.\n\nWhen: .+10:30 am\nWhat: Consultation\n\nTo change or cancel it, reply here\.$/);
+    expect(texts()[0]).toMatch(/^Hi Gajanan Shinde,\n\nYour appointment at \*Asha Dental\* is confirmed\.\n\nWhen: .+10:30 am\nWhat: Consultation\n\nTo change or cancel it, reply here\.\nReply STOP for no more updates\.$/);
   });
 
   it("tells customers when they or the business move or cancel", async () => {
@@ -133,7 +138,70 @@ describe("WhatsApp messages to customers", () => {
   });
 });
 
-describe("WhatsApp reminders", () => {
+describe("WhatsApp consent", () => {
+  let authorization: string;
+  beforeEach(async () => {
+    authorization = `Bearer ${await createBotKey(createAdminClient())}`;
+    await supabase.db.exec("delete from whatsapp_contacts");
+    Object.assign(evolution.instances.get("appointly-1")!, { ownerJid: "919812345678:7@s.whatsapp.net" });
+  });
+  const write = async (message?: string, customerPhone = "919975081343") => (await askBot(post({ action: "business", instance: "appointly-1", customerPhone, message }, { authorization }))).json();
+
+  it("messages nobody who has not written first, and offers a button instead", async () => {
+    const { updatesUrl, appointment } = await (await book()).json();
+    expect(evolution.messages).toEqual([]);
+    const link = new URL(updatesUrl);
+    expect(link.origin + link.pathname).toBe("https://wa.me/919812345678");
+
+    // Sending what the button typed confirms the booking, without the AI.
+    expect(await write(link.searchParams.get("text")!)).toEqual({ ok: true, enabled: false });
+    expect(texts()).toEqual([expect.stringMatching(/^Hi Gajanan Shinde,[^]+is confirmed[^]+What: Consultation/)]);
+
+    // From now on they get messages, and no button.
+    await signIn();
+    await changeByOwner(post({ status: "cancelled" }), { params: Promise.resolve({ id: BUSINESS.id, appointmentId: appointment.id }) });
+    expect(texts()[1]).toContain("cancelled");
+    expect(await (await book({ startAt: indiaTime(day, "12:00"), endAt: indiaTime(day, "12:30") })).json()).toMatchObject({ updatesUrl: null });
+    expect(evolution.messages).toHaveLength(3);
+  });
+
+  it("stops on STOP until they ask again, and still answers them", async () => {
+    expect(await write("Hello")).toMatchObject({ enabled: true });
+    expect(await write(" Stop. ")).toEqual({ ok: true, enabled: false });
+    expect(texts()).toEqual([expect.stringContaining("no more updates from *Asha Dental*")]);
+    expect((await (await book()).json()).updatesUrl).toContain("wa.me");
+    // Writing again gets an answer, but does not undo STOP.
+    expect(await write("please stop by at 5")).toMatchObject({ enabled: true });
+    await book({ startAt: indiaTime(day, "12:00"), endAt: indiaTime(day, "12:30") });
+    expect(evolution.messages).toHaveLength(1);
+    await write("START");
+    await book({ startAt: indiaTime(day, "13:00"), endAt: indiaTime(day, "13:30") });
+    expect(evolution.messages).toHaveLength(3);
+  });
+
+  it("keeps consent per business and per number, and works with the older workflow", async () => {
+    await write(undefined, "918888888888");
+    await book();
+    expect(evolution.messages).toEqual([]);
+    await write();
+    await book({ startAt: indiaTime(day, "12:00"), endAt: indiaTime(day, "12:30") });
+    expect(evolution.messages).toHaveLength(1);
+    await signIn();
+    const { data } = await (await createClient()).from("whatsapp_contacts").select("phone");
+    expect(data ?? []).toEqual([]);
+  });
+
+  it("offers no button when the number is not linked or Evolution is down", async () => {
+    evolution.failures.add("connectionState");
+    expect(await (await book()).json()).toMatchObject({ updatesUrl: null });
+    evolution.failures.clear();
+    evolution.instances.clear();
+    expect(await (await book({ startAt: indiaTime(day, "12:00"), endAt: indiaTime(day, "12:30") })).json()).toMatchObject({ updatesUrl: null });
+  });
+});
+
+describe("WhatsApp reminders with the earlier reminder", () => {
+  beforeEach(() => supabase.db.query("insert into business_notification_settings (business_id, hour_reminder) values ($1, false)", [BUSINESS.id]));
   const run = async () => (await sendReminders(new Request("http://localhost/", { headers: { authorization: "Bearer cron-secret" } }))).json();
   async function insertDue(phone: string | null, email: string | null = null) {
     await supabase.db.exec("alter table appointments disable trigger validate_appointment_booking_trigger");
@@ -173,5 +241,103 @@ describe("WhatsApp reminders", () => {
     await insertDue("9975080000");
     await run();
     expect((await supabase.db.query("select 1 from notification_logs")).rows).toHaveLength(1);
+  });
+});
+
+describe("the reminder one hour before", () => {
+  const run = async () => (await sendReminders(new Request("http://localhost/", { headers: { authorization: "Bearer cron-secret" } }))).json();
+  const databaseCalls = async () => {
+    await supabase.db.exec("delete from net.requests; select public.call_due_appointment_reminders()");
+    return (await supabase.db.query("select 1 from net.requests")).rows.length;
+  };
+  let texts: { textMessage: { text: string }; phoneNumbers: string[] }[];
+  let smsStatus: number;
+  async function insert({ minutes = 58, bookedHoursAgo = 48, phone = "9975081343" as string | null } = {}) {
+    await supabase.db.exec("alter table appointments disable trigger validate_appointment_booking_trigger");
+    const { rows } = await supabase.db.query<{ id: string }>(
+      `insert into appointments (business_id, customer_name, customer_phone, reason, start_at, end_at, created_at)
+       values ($1, 'Asha', $2, 'toothache', now() + $3 * interval '1 minute', now() + ($3 + 30) * interval '1 minute', now() - $4 * interval '1 hour') returning id`, [BUSINESS.id, phone, minutes, bookedHoursAgo]);
+    await supabase.db.exec("alter table appointments enable trigger validate_appointment_booking_trigger");
+    return rows[0].id;
+  }
+
+  beforeEach(() => {
+    texts = [];
+    smsStatus = 202;
+    vi.stubEnv("SMS_GATE_USERNAME", "user");
+    vi.stubEnv("SMS_GATE_PASSWORD", "sms-password");
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input) !== "https://api.sms-gate.app/3rdparty/v1/message") return realFetch(input, init);
+      expect(new Headers(init?.headers).get("authorization")).toBe(`Basic ${btoa("user:sms-password")}`);
+      if (smsStatus < 300) texts.push(JSON.parse(String(init?.body)));
+      return new Response("{}", { status: smsStatus });
+    });
+    return () => vi.mocked(globalThis.fetch).mockRestore();
+  });
+  /** Pretends the earlier, 24-hour reminder went out. */
+  const dayReminderSent = (id: string) => supabase.db.query("insert into notification_logs (appointment_id, notification_type) values ($1, '24_hour_reminder')", [id]);
+
+  it("goes out once, on WhatsApp and by SMS, after the earlier reminder", async () => {
+    await dayReminderSent(await insert());
+    expect(await databaseCalls()).toBe(1);
+    expect(await run()).toMatchObject({ sent: 0, hourReminders: 1 });
+    expect(evolution.messages).toEqual([expect.objectContaining({ number: "919975081343", text: expect.stringContaining("is in about 1 hour") })]);
+    expect(texts).toEqual([{ phoneNumbers: ["+919975081343"], textMessage: { text: expect.stringMatching(/^Hi Asha, reminder: your appointment at Asha Dental is on [ -~]+\.$/) } }]);
+    expect(await databaseCalls()).toBe(0);
+    expect(await run()).toMatchObject({ hourReminders: 0 });
+    expect(texts).toHaveLength(1);
+  });
+
+  it("is the only WhatsApp reminder when it is on", async () => {
+    await insert({ minutes: 600 });
+    expect(await databaseCalls()).toBe(0);
+    expect(await run()).toMatchObject({ sent: 0 });
+    expect(evolution.messages).toEqual([]);
+  });
+
+  it("waits until an hour before, and skips people who have only just booked", async () => {
+    await dayReminderSent(await insert({ minutes: 70 }));
+    await insert({ minutes: 20, bookedHoursAgo: 0 });
+    expect(await databaseCalls()).toBe(0);
+    expect(await run()).toMatchObject({ sent: 0, hourReminders: 0 });
+  });
+
+  it("can be turned off, and does not double up with a 1-hour main reminder", async () => {
+    await supabase.db.query("insert into business_notification_settings (business_id, reminder_hours) values ($1, 1)", [BUSINESS.id]);
+    await insert();
+    await run();
+    await run();
+    expect(evolution.messages).toHaveLength(1);
+    await supabase.db.query("delete from notification_logs");
+    await supabase.db.query("update business_notification_settings set hour_reminder = false, email_reminders = false");
+    expect(await databaseCalls()).toBe(0);
+    expect(await run()).toMatchObject({ hourReminders: 0 });
+  });
+
+  it("uses SMS alone when WhatsApp is off, never abroad, and tries again after a fault", async () => {
+    await supabase.db.exec("update businesses set whatsapp_enabled = false");
+    await insert();
+    await insert({ minutes: 20, phone: "+447911123456" });
+    smsStatus = 500;
+    expect(await run()).toMatchObject({ hourReminders: 0 });
+    smsStatus = 202;
+    expect(await run()).toMatchObject({ hourReminders: 1 });
+    expect(texts.map((item) => item.phoneNumbers[0])).toEqual(["+919975081343"]);
+    expect(JSON.stringify(vi.mocked(Sentry.captureException).mock.calls)).not.toContain("99750");
+  });
+
+  it("stops texting at the daily limit but keeps using WhatsApp", async () => {
+    const id = await insert({ minutes: 2000 });
+    await supabase.db.query("insert into notification_logs (appointment_id, notification_type) values ($1, 'hour_before_sms')", [id]);
+    await supabase.db.exec("alter table appointments disable trigger all");
+    await supabase.db.query(
+      `with more as (insert into appointments (business_id, customer_name, start_at, end_at) select $1, 'X', now() + (n + 10) * interval '1 day', now() + (n + 10) * interval '1 day' + interval '30 minutes' from generate_series(1, $2::int) n returning id)
+       insert into notification_logs (appointment_id, notification_type) select id, 'hour_before_sms' from more`, [BUSINESS.id, 89]);
+    await supabase.db.exec("alter table appointments enable trigger all");
+    await dayReminderSent(await insert());
+    expect(await run()).toMatchObject({ hourReminders: 1 });
+    expect(texts).toEqual([]);
+    expect(evolution.messages).toHaveLength(1);
   });
 });

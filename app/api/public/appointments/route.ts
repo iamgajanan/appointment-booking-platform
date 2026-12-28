@@ -5,7 +5,7 @@ import { reportFailure } from "@/lib/monitoring/report-failure";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendAppointmentEmail, sendOwnerChangeEmail } from "@/lib/notifications/email";
-import { sendAppointmentWhatsApp } from "@/lib/notifications/whatsapp";
+import { getUpdatesLink, sendAppointmentWhatsApp } from "@/lib/notifications/whatsapp";
 
 function isValidDate(value: unknown): value is string {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
@@ -148,7 +148,8 @@ export async function POST(request: Request) {
       startAt: start.toISOString(),
       timezone: business.timezone,
     };
-    await Promise.all([
+    const [updatesUrl] = await Promise.all([
+      getUpdatesLink(business, normalizedPhone),
       sendOwnerChangeEmail({ ...shared, ownerEmail: owner.user?.email, customerPhone: normalizedPhone, change: "booked" }),
       shouldSendBookingConfirmation && normalizedEmail &&
         sendAppointmentEmail({
@@ -160,7 +161,7 @@ export async function POST(request: Request) {
       shouldSendBookingConfirmation && sendAppointmentWhatsApp({ ...shared, business, customerPhone: normalizedPhone, status: "confirmed", request }),
     ]);
 
-    return NextResponse.json({ appointment, managePath: getManagePath(appointment.id) }, { status: 201 });
+    return NextResponse.json({ appointment, managePath: getManagePath(appointment.id), updatesUrl }, { status: 201 });
   } catch (error) {
     // Anything that reaches here is our fault, not the customer's.
     await reportFailure("Create booking", { error });

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { getManageUrl } from "@/lib/booking/manage-link";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
-import { sendAppointmentWhatsApp, whatsAppTarget } from "@/lib/notifications/whatsapp";
+import { isHourReminderDue, sendHourReminder } from "@/lib/notifications/hour-reminder";
+import { findWhatsAppTarget, sendAppointmentWhatsApp } from "@/lib/notifications/whatsapp";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -48,13 +49,14 @@ export async function GET(request: Request) {
   }
 
   let sent = 0;
+  let hourReminders = 0;
   let skipped = 0;
   let disabled = 0;
 
   const businessIds = [...new Set((appointments ?? []).map((appointment) => appointment.business_id))];
   const [{ data: allSettings, error: settingsError }, { data: businesses, error: businessError }] = businessIds.length
     ? await Promise.all([
-        supabase.from("business_notification_settings").select("business_id, email_reminders, reminder_hours").in("business_id", businessIds),
+        supabase.from("business_notification_settings").select("business_id, email_reminders, reminder_hours, hour_reminder").in("business_id", businessIds),
         supabase.from("businesses").select("id, name, timezone, whatsapp_enabled, whatsapp_instance").in("id", businessIds),
       ])
     : [{ data: [], error: null }, { data: [], error: null }];
@@ -67,6 +69,15 @@ export async function GET(request: Request) {
 
   for (const appointment of appointments ?? []) {
     const settings = settingsByBusiness.get(appointment.business_id);
+    const business = businessById.get(appointment.business_id);
+    const hourReminder = settings?.hour_reminder ?? true;
+    if (business && hourReminder && isHourReminderDue(appointment, now.getTime())) {
+      const { data: service } = appointment.service_id
+        ? await supabase.from("services").select("name").eq("id", appointment.service_id).maybeSingle()
+        : { data: null };
+      if (await sendHourReminder(supabase, business, appointment, service?.name ?? appointment.reason)) hourReminders += 1;
+    }
+
     const remindersEnabled = settings?.email_reminders ?? true;
     const reminderHours = settings?.reminder_hours ?? 24;
 
@@ -75,16 +86,16 @@ export async function GET(request: Request) {
       continue;
     }
 
-    const business = businessById.get(appointment.business_id);
-    if (!business || (!appointment.customer_email && !whatsAppTarget(business, appointment.customer_phone))) {
-      skipped += 1;
-      continue;
-    }
-
+    // One WhatsApp reminder is enough. The one an hour before is it, unless the business turned that off.
+    const phone = hourReminder ? null : appointment.customer_phone;
     const reminderDueAt = new Date(new Date(appointment.start_at).getTime() - reminderHours * 60 * 60 * 1000);
     // The scheduler can run many hours late, so an overdue reminder is still sent while the
     // appointment is ahead. Someone who booked after it was due just got a confirmation instead.
     if (reminderDueAt > now || new Date(appointment.created_at) > reminderDueAt) {
+      skipped += 1;
+      continue;
+    }
+    if (!business || (!appointment.customer_email && !(await findWhatsAppTarget(business, phone)))) {
       skipped += 1;
       continue;
     }
@@ -123,7 +134,7 @@ export async function GET(request: Request) {
       appointment.customer_email
         ? sendAppointmentEmail({ ...details, customerEmail: appointment.customer_email, businessName: business.name, endAt: appointment.end_at, timezone: business.timezone, manageUrl: getManageUrl(appointment.id, request) })
         : null,
-      sendAppointmentWhatsApp({ ...details, business, customerPhone: appointment.customer_phone }),
+      sendAppointmentWhatsApp({ ...details, business, customerPhone: phone }),
     ]);
 
     // One message that arrived is enough: trying again would repeat it. So is a number without WhatsApp.
@@ -137,5 +148,5 @@ export async function GET(request: Request) {
     }
   }
 
-  return NextResponse.json({ success: true, sent, skipped, disabled, checked: appointments?.length ?? 0 });
+  return NextResponse.json({ success: true, sent, hourReminders, skipped, disabled, checked: appointments?.length ?? 0 });
 }

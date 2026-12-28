@@ -177,6 +177,9 @@ Required values:
 ```env
 RESEND_API_KEY=your_resend_api_key
 RESEND_FROM_EMAIL=your_verified_sender_email
+# Optional: sends reminder texts through the SMS Gateway app (sms-gate.app)
+SMS_GATE_USERNAME=your_sms_gateway_username
+SMS_GATE_PASSWORD=your_sms_gateway_password
 # Optional: lets businesses connect their own WhatsApp number
 EVOLUTION_API_URL=https://your-evolution-server
 EVOLUTION_API_KEY=your_evolution_global_api_key
