@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { BotKey, BusinessWhatsApp } from "./whatsapp-settings";
 
 export type AdminBusiness = {
   id: string;
@@ -11,6 +12,8 @@ export type AdminBusiness = {
   slug: string;
   category: string | null;
   isActive: boolean;
+  whatsAppEnabled: boolean;
+  whatsAppInstance: string | null;
   ownerEmail: string;
   ownerHasSignedIn: boolean;
 };
@@ -34,8 +37,9 @@ async function send(url: string, method: string, body?: object) {
   return result;
 }
 
-export default function AdminClient({ email, businesses }: { email: string; businesses: AdminBusiness[] }) {
+export default function AdminClient({ email, businesses, botKey }: { email: string; businesses: AdminBusiness[]; botKey: React.ComponentProps<typeof BotKey>["status"] }) {
   const router = useRouter();
+  const [whatsApp, setWhatsApp] = useState<AdminBusiness | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -149,17 +153,20 @@ export default function AdminClient({ email, businesses }: { email: string; busi
                 </div>
                 <p className="mt-1 text-sm text-[#66736a]">{business.category || "Service business"}</p>
                 <p className="mt-4 text-sm">{business.ownerEmail}</p>
-                <p className="mb-6 text-xs text-[#66736a]">{business.ownerHasSignedIn ? "Owner has signed in" : "Owner has not signed in yet"}</p>
+                <p className="mb-6 text-xs text-[#66736a]">{business.ownerHasSignedIn ? "Owner has signed in" : "Owner has not signed in yet"} · WhatsApp {business.whatsAppEnabled ? "on" : "off"}</p>
                 <div className="mt-auto grid gap-2">
                   <Link href={`/book/${business.slug}`} target="_blank" className={buttonClass}>Booking page ↗</Link>
                   <button type="button" disabled={saving} onClick={() => sendLink(business)} className={buttonClass}>Send login link</button>
+                  <button type="button" disabled={saving} onClick={() => setWhatsApp(business)} className={buttonClass}>WhatsApp booking</button>
                   <button type="button" disabled={saving} onClick={() => setActive(business, !business.isActive)} className={buttonClass}>{business.isActive ? "Pause bookings" : "Resume bookings"}</button>
                 </div>
               </article>
             ))}
           </div>
         )}
+        <BotKey status={botKey} />
       </section>
+      {whatsApp && <BusinessWhatsApp business={whatsApp} onSaved={(text) => { setWhatsApp(null); void run(async () => text); }} onClose={() => setWhatsApp(null)} />}
     </main>
   );
 }

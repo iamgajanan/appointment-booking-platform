@@ -26,6 +26,8 @@ type OwnerEmailInput = {
   customerEmail?: string | null;
   serviceName?: string | null;
   change: "booked" | "cancelled" | "rescheduled";
+  /** WhatsApp bookings carry the customer's own reason in `serviceName`. */
+  via?: "website" | "whatsapp";
   startAt: string;
   previousStartAt?: string;
   timezone?: string | null;
@@ -120,8 +122,8 @@ export async function sendOwnerChangeEmail(input: OwnerEmailInput) {
       <strong>Previous time:</strong> ${formatAppointmentTime(input.previousStartAt, timezone)}`
     : `<strong>Time:</strong> ${formatAppointmentTime(input.startAt, timezone)}`;
   const intro = input.change === "booked"
-    ? "booked an appointment on your booking page."
-    : `${input.change} their appointment using the link in their email.`;
+    ? `booked an appointment on ${input.via === "whatsapp" ? "WhatsApp" : "your booking page"}.`
+    : `${input.change} their appointment ${input.via === "whatsapp" ? "on WhatsApp" : "using the link in their email"}.`;
   const contact = input.change === "booked"
     ? `<p><strong>Phone:</strong> ${escapeHtml(input.customerPhone || "Not given")}<br/>
       <strong>Email:</strong> ${escapeHtml(input.customerEmail || "Not given")}</p>`
@@ -129,7 +131,7 @@ export async function sendOwnerChangeEmail(input: OwnerEmailInput) {
 
   return deliverEmail(input.ownerEmail, subject, `
       <p><strong>${escapeHtml(input.customerName)}</strong> ${intro}</p>
-      <p><strong>Service:</strong> ${escapeHtml(input.serviceName || "Appointment")}<br/>
+      <p><strong>${input.via === "whatsapp" ? "Reason" : "Service"}:</strong> ${escapeHtml(input.serviceName || "Appointment")}<br/>
       ${times}</p>
       ${contact}
       <p>Your calendar is already up to date.</p>`);

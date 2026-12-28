@@ -83,7 +83,7 @@ export default function AppointmentsClient({ business, initialAppointments, init
               <article key={item.id} className={`${cardClass} flex flex-col`}>
                 <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{item.customer_name}</h2><StatusBadge status={item.status} /></div>
                 <p className="mt-2 text-sm font-semibold">{formatDateTime(item.start_at, business.timezone)} – {formatTime(item.end_at, business.timezone)}</p>
-                <p className={`mt-1 text-sm ${mutedText}`}>{item.service_name}</p>
+                <p className={`mt-1 text-sm ${mutedText}`}>{item.service_name}{item.source === "whatsapp" && " · booked on WhatsApp"}</p>
                 <p className={`mb-4 mt-3 break-all text-sm ${mutedText}`}>
                   {item.customer_phone ? <a href={`tel:${item.customer_phone}`} className="font-semibold !text-[#315c39] !underline">{item.customer_phone}</a> : "No phone number"}
                   {item.customer_email && <> · {item.customer_email}</>}

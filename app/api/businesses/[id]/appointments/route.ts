@@ -122,6 +122,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       start_at: new Date(start).toISOString(),
       end_at: new Date(start + minutes * 60_000).toISOString(),
       status: "confirmed",
+      source: "dashboard",
       overrides_rules: body?.override === true,
     })
     .select("id, start_at, end_at")

@@ -24,6 +24,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), flush: vi.fn(async
 
 import * as Sentry from "@sentry/nextjs";
 import { POST as sendAccessLink } from "@/app/api/admin/businesses/[id]/access-link/route";
+import { POST as createBotKey } from "@/app/api/admin/bot-key/route";
 import { PATCH as setBusinessActive } from "@/app/api/admin/businesses/[id]/route";
 import { POST as addBusiness } from "@/app/api/admin/businesses/route";
 import { PATCH as updateAppointment } from "@/app/api/businesses/[id]/appointments/[appointmentId]/route";
@@ -40,6 +41,7 @@ import { GET as sendReminders } from "@/app/api/cron/appointment-reminders/route
 import { POST as createBooking } from "@/app/api/public/appointments/route";
 import { GET as getAvailability } from "@/app/api/public/availability/route";
 import { POST as changeBooking } from "@/app/api/public/manage/[token]/route";
+import { POST as askBot } from "@/app/api/bot/whatsapp/route";
 import { POST as requestPasswordReset } from "@/app/api/public/password-reset/route";
 import { createManageToken, readManageToken } from "@/lib/booking/manage-link";
 import { sendAccountEmail } from "@/lib/notifications/account-email";
@@ -592,6 +594,18 @@ describe("platform admin APIs", () => {
     expect((await setBusinessActive(request({ isActive: true }), params("x"))).status).toBe(404);
   });
 
+  it("set up WhatsApp for one business per instance", async () => {
+    await signIn(ADMIN);
+    const set = (whatsApp: object, id = BUSINESS.id) => setBusinessActive(request({ whatsApp }), params(id));
+    expect((await set({ enabled: true, instance: " " })).status).toBe(400);
+    expect((await set({ enabled: "yes", instance: "clinic" })).status).toBe(400);
+    expect((await set({ enabled: true, instance: " clinic " })).status).toBe(200);
+    expect((await set({ enabled: true, instance: "clinic" }, OTHER_BUSINESS.id)).status).toBe(409);
+    const { rows } = await supabase.db.query("select whatsapp_enabled, whatsapp_instance, is_active from businesses where id = $1", [BUSINESS.id]);
+    expect(rows).toEqual([{ whatsapp_enabled: true, whatsapp_instance: "clinic", is_active: true }]);
+    expect((await set({ enabled: false, instance: "" })).status).toBe(200);
+  });
+
   it("send a reset to active owners, and a fresh invitation to owners who never signed in", async () => {
     await signIn(ADMIN);
     expect((await sendAccessLink(request(), params(BUSINESS.id))).status).toBe(200);
@@ -603,6 +617,122 @@ describe("platform admin APIs", () => {
 
     accountEmail.mockResolvedValue({ sent: false, skipped: false });
     expect((await sendAccessLink(request(), params(BUSINESS.id))).status).toBe(502);
+  });
+});
+
+describe("POST /api/bot/whatsapp", () => {
+  const PATIENT = "919876543210";
+  const STRANGER = "918888877777";
+  let key = "";
+  const ask = async (action: string, body: object = {}, { phone = PATIENT, instance = "asha-clinic", token = key } = {}) => {
+    const response = await askBot(new Request("http://localhost/", {
+      method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ action, instance, customerPhone: phone, ...body }),
+    }));
+    return { status: response.status, ...(await response.json()) };
+  };
+  const booking = { date: day, time: "10:00", name: "Asha Rao", reason: "Bad headache since Monday" };
+
+  beforeEach(async () => {
+    await signIn(ADMIN);
+    key = (await (await createBotKey()).json()).key;
+    cookieJar.clear();
+    await supabase.db.query("update businesses set whatsapp_enabled = true, whatsapp_instance = 'asha-clinic' where id = $1", [BUSINESS.id]);
+  });
+
+  it("needs the current key", async () => {
+    expect((await ask("times", { date: day }, { token: "wrong" })).status).toBe(401);
+    const old = key;
+    await signIn(ADMIN);
+    key = (await (await createBotKey()).json()).key;
+    expect((await ask("times", { date: day }, { token: old })).status).toBe(401);
+    expect((await ask("times", { date: day })).status).toBe(200);
+    await signIn(OWNER);
+    expect((await createBotKey()).status).toBe(404);
+    const { rows } = await supabase.db.query<{ secret_hash: string }>("select secret_hash from platform_secrets");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].secret_hash).not.toContain(key);
+  });
+
+  it("answers only for a business with WhatsApp on", async () => {
+    expect(await ask("business")).toMatchObject({ ok: true, enabled: true, businessName: BUSINESS.name, acceptingBookings: true, openingHours: expect.stringContaining("Monday: 09:00 to 17:00") });
+    expect(await ask("business", {}, { instance: "unknown" })).toMatchObject({ ok: false, enabled: false });
+    await supabase.db.query("update businesses set whatsapp_enabled = false where id = $1", [BUSINESS.id]);
+    expect(await ask("book", booking)).toMatchObject({ ok: false, enabled: false });
+    expect((await ask("nonsense")).status).toBe(400);
+    expect((await ask("toString")).status).toBe(400);
+    expect((await ask("list", {}, { phone: "me" })).status).toBe(400);
+  });
+
+  it("books a free time with the patient's reason, and tells the owner", async () => {
+    const times = await ask("times", { date: day });
+    expect(times.freeTimes).toContain("10:00");
+    expect(await ask("book", { ...booking, reason: " " })).toMatchObject({ ok: false });
+    expect(await ask("book", booking)).toMatchObject({ ok: true, message: "Booked", time: expect.stringMatching(/10:00/) });
+    const { rows } = await supabase.db.query("select customer_name, customer_phone, reason, source, service_id, start_at from appointments");
+    expect(rows).toEqual([{ customer_name: "Asha Rao", customer_phone: `+${PATIENT}`, reason: booking.reason, source: "whatsapp", service_id: null, start_at: new Date(indiaTime(day, "10:00")) }]);
+    expect(sendOwnerEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ownerEmail: OWNER.email, change: "booked", via: "whatsapp", serviceName: booking.reason }));
+
+    // The assistant repeating itself must not book twice or alarm the patient.
+    expect(await ask("book", booking)).toMatchObject({ ok: true, message: expect.stringContaining("already") });
+    // Someone else is offered the nearest free times instead.
+    const taken = await ask("book", booking, { phone: STRANGER });
+    expect(taken).toMatchObject({ ok: false, nearestFreeTimes: expect.arrayContaining(["09:30", "10:30"]) });
+    expect(taken.nearestFreeTimes).not.toContain("10:00");
+    expect((await supabase.db.query("select 1 from appointments")).rows).toHaveLength(1);
+
+    // The owner's calendar shows the reason, not a service.
+    await signIn(OWNER);
+    const calendar = await getCalendar(new Request(`http://localhost/?month=${day.slice(0, 7)}`), { params: Promise.resolve({ id: BUSINESS.id }) });
+    expect((await calendar.json()).appointments).toMatchObject([{ service_name: booking.reason, source: "whatsapp" }]);
+  });
+
+  it.each([
+    ["a past date", { date: indiaDate(-1) }], ["a date too far ahead", { date: indiaDate(200) }], ["a bad date", { date: "tomorrow" }],
+    ["a bad time", { time: "10 am" }], ["closing time", { time: "20:00" }], ["a time between slots", { time: "10:10" }],
+  ])("refuses %s and books nothing", async (_, change) => {
+    expect(await ask("book", { ...booking, ...change })).toMatchObject({ status: 200, ok: false });
+    expect((await supabase.db.query("select 1 from appointments")).rows).toHaveLength(0);
+  });
+
+  it("respects blocked time, days off and a paused business", async () => {
+    await supabase.db.query("insert into business_time_blocks (business_id, start_at, end_at) values ($1, $2, $3)", [BUSINESS.id, indiaTime(day, "10:00"), indiaTime(day, "11:00")]);
+    expect((await ask("times", { date: day })).freeTimes).not.toContain("10:00");
+    await supabase.db.query("insert into business_closures (business_id, starts_on, ends_on, reason) values ($1, $2, $2, 'Private family event')", [BUSINESS.id, day]);
+    const closed = await ask("times", { date: day });
+    expect(closed).toMatchObject({ ok: false, message: expect.stringContaining("closed") });
+    expect(JSON.stringify(closed)).not.toContain("family");
+    await supabase.db.query("update businesses set is_active = false where id = $1", [BUSINESS.id]);
+    expect(await ask("book", { ...booking, date: indiaDate(4) })).toMatchObject({ ok: false });
+    expect(await ask("business")).toMatchObject({ acceptingBookings: false });
+  });
+
+  it("lets patients list, move and cancel only their own appointments", async () => {
+    const { appointmentId } = await ask("book", booking);
+    expect((await ask("list")).appointments).toMatchObject([{ appointmentId, reason: booking.reason }]);
+    expect((await ask("list", {}, { phone: STRANGER })).appointments).toEqual([]);
+    for (const action of ["move", "cancel"]) {
+      expect(await ask(action, { appointmentId, date: day, time: "11:00" }, { phone: STRANGER })).toMatchObject({ ok: false });
+      expect(await ask(action, { appointmentId: "x", date: day, time: "11:00" })).toMatchObject({ ok: false });
+    }
+    expect(await ask("move", { appointmentId, date: day, time: "20:00" })).toMatchObject({ ok: false, nearestFreeTimes: expect.any(Array) });
+    expect(await ask("move", { appointmentId, date: day, time: "11:00" })).toMatchObject({ ok: true, message: "Moved", time: expect.stringMatching(/11:00/) });
+    expect(sendOwnerEmail).toHaveBeenLastCalledWith(expect.objectContaining({ change: "rescheduled", via: "whatsapp", serviceName: booking.reason }));
+    expect(await ask("cancel", { appointmentId })).toMatchObject({ ok: true, message: "Cancelled" });
+    expect((await ask("list")).appointments).toEqual([]);
+    expect(await ask("cancel", { appointmentId })).toMatchObject({ ok: false });
+  });
+
+  it("cannot reach another business's appointments, and limits how many one patient holds", async () => {
+    await supabase.db.query("update businesses set whatsapp_enabled = true, whatsapp_instance = 'other' where id = $1", [OTHER_BUSINESS.id]);
+    const { appointmentId } = await ask("book", booking);
+    expect(await ask("cancel", { appointmentId }, { instance: "other" })).toMatchObject({ ok: false });
+    for (const time of ["11:00", "11:30", "12:00", "12:30"]) expect(await ask("book", { ...booking, time })).toMatchObject({ ok: true });
+    expect(await ask("book", { ...booking, time: "13:00" })).toMatchObject({ ok: false, message: expect.stringContaining("5 upcoming") });
+  });
+
+  it("changes nothing when the database is unavailable", async () => {
+    supabase.failingTables.add("business_hours");
+    expect(await ask("book", booking)).toMatchObject({ status: 503, ok: false });
   });
 });
 

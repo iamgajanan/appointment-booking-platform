@@ -4,7 +4,9 @@ type Client = Awaited<ReturnType<typeof createClient>>;
 export type OwnerAppointment = {
   id: string;
   service_id: string | null;
+  /** The customer's own reason when they gave one, otherwise the service. */
   service_name: string;
+  source: string | null;
   customer_name: string;
   customer_phone: string | null;
   customer_email: string | null;
@@ -17,7 +19,7 @@ export type OwnerAppointment = {
 export async function loadAppointments(supabase: Client, businessId: string, from?: string, to?: string): Promise<OwnerAppointment[]> {
   let query = supabase
     .from("appointments")
-    .select("id, service_id, customer_name, customer_phone, customer_email, start_at, end_at, status")
+    .select("id, service_id, customer_name, customer_phone, customer_email, reason, source, start_at, end_at, status")
     .eq("business_id", businessId)
     .order("start_at", { ascending: false })
     .limit(1000);
@@ -28,8 +30,8 @@ export async function loadAppointments(supabase: Client, businessId: string, fro
   if (appointments.error || services.error) throw new Error("Unable to load appointments");
 
   const names = new Map(services.data.map((service) => [service.id, service.name as string]));
-  return appointments.data.map((appointment) => ({
+  return appointments.data.map(({ reason, ...appointment }) => ({
     ...appointment,
-    service_name: names.get(appointment.service_id) ?? "General appointment",
+    service_name: reason ?? names.get(appointment.service_id) ?? "General appointment",
   }));
 }

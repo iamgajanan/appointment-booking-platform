@@ -9,7 +9,7 @@ const DEFAULT_REMINDER_HOURS = 24;
 export async function loadManagedAppointment(supabase: AdminClient, appointmentId: string) {
   const { data: appointment, error } = await supabase
     .from("appointments")
-    .select("id, business_id, service_id, customer_name, customer_email, start_at, end_at, status")
+    .select("id, business_id, service_id, customer_name, customer_email, reason, start_at, end_at, status")
     .eq("id", appointmentId)
     .maybeSingle();
   if (error) throw new Error("Unable to load the appointment");
@@ -28,7 +28,7 @@ export async function loadManagedAppointment(supabase: AdminClient, appointmentI
     appointment,
     business: business.data,
     timezone: (business.data.timezone as string | null) || "UTC",
-    serviceName: (service.data?.name as string | undefined) ?? null,
+    serviceName: (service.data?.name as string | undefined) ?? (appointment.reason as string | null),
     durationMinutes: (service.data?.duration_minutes ?? settings.data?.appointment_duration_minutes ?? 30) as number,
     noticeHours: (settings.data?.cancellation_notice_hours ?? DEFAULT_NOTICE_HOURS) as number,
   };
