@@ -5,6 +5,8 @@ import { isProtectedPath } from "@/lib/supabase/proxy";
 // Adding a route? List it here only if visitors may open it without signing in.
 const PUBLIC_ROUTES = [
   "/",
+  // Checks its own key.
+  "/api/bot/whatsapp",
   "/api/cron/appointment-reminders",
   "/api/public/appointments",
   "/api/public/availability",

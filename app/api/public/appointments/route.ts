@@ -116,6 +116,7 @@ export async function POST(request: Request) {
         start_at: start.toISOString(),
         end_at: end.toISOString(),
         status: "confirmed",
+        source: "website",
       })
       .select("id, start_at, end_at, status")
       .single();

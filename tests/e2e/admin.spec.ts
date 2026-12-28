@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ADMIN, BUSINESS, OWNER } from "../support/fixtures.mjs";
+import { ADMIN, BUSINESS, indiaDate, OWNER } from "../support/fixtures.mjs";
 import { SUPABASE_URL } from "./urls";
 
 test.beforeEach(async ({ request }) => {
@@ -86,4 +86,36 @@ test("the admin page works on a phone", async ({ page }) => {
   await signIn(page, ADMIN);
   await page.getByRole("button", { name: "+ Add business" }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("an admin turns on WhatsApp, and a WhatsApp booking shows its reason in the calendar", async ({ page, browser }) => {
+  await signIn(page, ADMIN);
+  await page.getByRole("button", { name: "Create key" }).click();
+  const key = await page.getByText(/^Bearer apw_/).textContent();
+  await page.reload();
+  await expect(page.getByText(/^Bearer apw_/)).toHaveCount(0);
+  await expect(page.getByText("It has not been used yet.")).toBeVisible();
+
+  const card = page.locator("article", { has: page.getByRole("heading", { name: BUSINESS.name }) });
+  await card.getByRole("button", { name: "WhatsApp booking" }).click();
+  await page.getByLabel("Customers can book on WhatsApp").check();
+  await page.getByLabel("Evolution instance name").fill("asha-clinic");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByText(/WhatsApp on/)).toBeVisible();
+
+  const day = indiaDate(3);
+  const response = await page.request.post("/api/bot/whatsapp", {
+    headers: { Authorization: key! },
+    data: { action: "book", instance: "asha-clinic", customerPhone: "919876543210", date: day, time: "10:00", name: "Asha Rao", reason: "Headache since Monday" },
+  });
+  expect(await response.json()).toMatchObject({ ok: true });
+
+  const owner = await (await browser.newContext()).newPage();
+  await signIn(owner, OWNER);
+  await owner.waitForURL(/\/dashboard\/business/);
+  await owner.goto(`/dashboard/business/${BUSINESS.id}/calendar?view=day&date=${day}`);
+  const event = owner.getByRole("button", { name: /Asha Rao/ });
+  await expect(event).toContainText("10:00 am · Headache since Monday");
+  await event.click();
+  await expect(owner.getByRole("link", { name: "message them on WhatsApp" })).toHaveAttribute("href", "https://wa.me/919876543210");
 });

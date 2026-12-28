@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getPlatformAdmin } from "@/lib/auth/platform-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getBotKeyStatus } from "@/lib/whatsapp/bot-key";
 import AdminClient, { type AdminBusiness } from "./admin-client";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export default async function AdminPage() {
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("businesses")
-    .select("id, name, slug, category, is_active, owner_id")
+    .select("id, name, slug, category, is_active, owner_id, whatsapp_enabled, whatsapp_instance")
     .order("created_at", { ascending: false });
   if (error) throw new Error("Unable to load businesses");
 
@@ -30,9 +31,11 @@ export default async function AdminPage() {
     slug: business.slug,
     category: business.category,
     isActive: business.is_active,
+    whatsAppEnabled: business.whatsapp_enabled,
+    whatsAppInstance: business.whatsapp_instance,
     ownerEmail: owners.get(business.owner_id)!.email,
     ownerHasSignedIn: owners.get(business.owner_id)!.hasSignedIn,
   }));
 
-  return <AdminClient email={admin.email ?? ""} businesses={businesses} />;
+  return <AdminClient email={admin.email ?? ""} businesses={businesses} botKey={await getBotKeyStatus(supabase)} />;
 }

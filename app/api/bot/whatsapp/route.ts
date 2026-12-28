@@ -1,0 +1,226 @@
+import { NextResponse } from "next/server";
+import { isCalendarDate, todayIn, toLocal } from "@/lib/booking/availability";
+import { MAX_NAME_LENGTH } from "@/lib/booking/customer";
+import { changeForCustomer } from "@/lib/booking/customer-change";
+import { loadDaySlots } from "@/lib/booking/day-slots";
+import { loadManagedAppointment } from "@/lib/booking/managed-appointment";
+import { addDays, formatDay, localToInstant, toTimeInput } from "@/lib/calendar/dates";
+import { formatDate, formatTime } from "@/lib/format";
+import { reportFailure } from "@/lib/monitoring/report-failure";
+import { sendOwnerChangeEmail } from "@/lib/notifications/email";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isUuid } from "@/lib/uuid";
+import { isBotRequest, recordBotUse } from "@/lib/whatsapp/bot-key";
+import { isSamePhone, isWhatsAppNumber } from "@/lib/whatsapp/phone";
+
+const MAX_REASON_LENGTH = 200;
+const MAX_UPCOMING = 5;
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+type AdminClient = ReturnType<typeof createAdminClient>;
+type Business = { id: string; owner_id: string; name: string; timezone: string; phone: string | null; address: string | null; is_active: boolean };
+type Context = { supabase: AdminClient; business: Business; phone: string; body: Record<string, unknown>; request: Request };
+
+/** An answer for the assistant to act on. Refusals are normal answers, so they are not HTTP errors. */
+const answer = (body: object) => NextResponse.json({ ok: true, ...body });
+const refuse = (message: string, more: object = {}) => NextResponse.json({ ok: false, message, ...more });
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+
+/**
+ * The WhatsApp assistant's only way in. The workflow, not the AI, sends which WhatsApp connection
+ * and phone number a message came from, so a customer can reach only their own appointments.
+ */
+export async function POST(request: Request) {
+  try {
+    const supabase = createAdminClient();
+    if (!(await isBotRequest(supabase, request))) return NextResponse.json({ ok: false, message: "Unauthorized" }, { status: 401 });
+
+    const body = await request.json().catch(() => null);
+    const name = text(body?.action);
+    const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name as keyof typeof ACTIONS] : null;
+    const instance = text(body?.instance);
+    const phone = text(body?.customerPhone);
+    if (!action || !instance || !isWhatsAppNumber(phone)) return NextResponse.json({ ok: false, message: "Invalid request" }, { status: 400 });
+
+    const { data: business, error } = await supabase
+      .from("businesses")
+      .select("id, owner_id, name, timezone, phone, address, is_active")
+      .eq("whatsapp_instance", instance)
+      .eq("whatsapp_enabled", true)
+      .maybeSingle();
+    if (error) throw error;
+    if (!business) return refuse("WhatsApp booking is off for this number", { enabled: false });
+    if (!(await checkRateLimit(request, RATE_LIMITS.whatsAppCustomer, `${business.id}:${phone}`)).allowed) return refuse("Too many requests. Ask the customer to try again in a few minutes");
+
+    return await action({ supabase, business: { ...business, timezone: business.timezone || "UTC" }, phone, body, request });
+  } catch (error) {
+    await reportFailure("Answer WhatsApp assistant", { error });
+    return NextResponse.json({ ok: false, message: "Something went wrong. Nothing was changed. Ask the customer to try again later" }, { status: 503 });
+  }
+}
+
+const ACTIONS = { business: describeBusiness, times: listTimes, book, list: listAppointments, move, cancel };
+
+async function describeBusiness({ supabase, business }: Context) {
+  const today = todayIn(business.timezone);
+  const [hours, closures, settings] = await Promise.all([
+    supabase.from("business_hours").select("day_of_week, start_time, end_time").eq("business_id", business.id).order("start_time"),
+    supabase.from("business_closures").select("starts_on, ends_on").eq("business_id", business.id).gte("ends_on", today).order("starts_on").limit(10),
+    supabase.from("business_booking_settings").select("appointment_duration_minutes, advance_booking_days, cancellation_notice_hours").eq("business_id", business.id).maybeSingle(),
+    recordBotUse(supabase),
+  ]);
+  const error = hours.error ?? closures.error ?? settings.error;
+  if (error) throw error;
+
+  const week = [1, 2, 3, 4, 5, 6, 0].map((day) => {
+    const periods = hours.data!.filter((hour) => hour.day_of_week === day).map((hour) => `${hour.start_time.slice(0, 5)} to ${hour.end_time.slice(0, 5)}`);
+    return `${DAYS[day]}: ${periods.join(" and ") || "closed"}`;
+  });
+  return answer({
+    enabled: true,
+    businessName: business.name,
+    acceptingBookings: business.is_active,
+    timezone: business.timezone,
+    phone: business.phone ?? "",
+    address: business.address ?? "",
+    openingHours: week.join("; "),
+    closedDates: closures.data!.map((item) => (item.starts_on === item.ends_on ? item.starts_on : `${item.starts_on} to ${item.ends_on}`)).join("; ") || "none",
+    appointmentMinutes: settings.data?.appointment_duration_minutes ?? 30,
+    bookingDaysAhead: settings.data?.advance_booking_days ?? 30,
+    changeNoticeHours: settings.data?.cancellation_notice_hours ?? 2,
+  });
+}
+
+/** Free times on a date, or why there can be none. */
+async function findTimes({ supabase, business, body }: Context) {
+  const date = text(body.date);
+  if (!isCalendarDate(date)) return { problem: "Send the date as YYYY-MM-DD" };
+  const today = todayIn(business.timezone);
+  if (date < today) return { problem: `That date has passed. Today is ${today}` };
+  if (!business.is_active) return { problem: "The business is not taking bookings right now" };
+
+  const { data: settings, error } = await supabase.from("business_booking_settings").select("advance_booking_days").eq("business_id", business.id).maybeSingle();
+  if (error) throw error;
+  const lastDay = addDays(today, settings?.advance_booking_days ?? 30);
+  if (date > lastDay) return { problem: `Bookings are open only until ${lastDay}` };
+
+  const { slots, closed } = await loadDaySlots(supabase, business.id, business.timezone, date);
+  const times = slots.map((slot) => toTimeInput(toLocal(slot.value, business.timezone).minutes));
+  const day = formatDay(date, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return { date, day, times, slots, problem: closed ? `The business is closed on ${day}` : times.length === 0 ? `No free times on ${day}` : null };
+}
+
+async function listTimes(context: Context) {
+  const found = await findTimes(context);
+  return found.problem ? refuse(found.problem) : answer({ date: found.date, day: found.day, freeTimes: found.times });
+}
+
+/** The free slot the customer asked for, or a refusal that offers the nearest ones. */
+async function chooseSlot(context: Context) {
+  const found = await findTimes(context);
+  if (found.problem || !found.times) return { refusal: refuse(found.problem ?? "No free times") };
+  const time = text(context.body.time);
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { refusal: refuse("Send the time as HH:MM, 24-hour") };
+  const index = found.times.indexOf(time);
+  if (index >= 0) return { start: new Date(found.slots[index].value) };
+
+  const wanted = localToInstant(found.date, Number(time.slice(0, 2)) * 60 + Number(time.slice(3)), context.business.timezone) ?? 0;
+  const nearest = found.slots
+    .map((slot, position) => ({ time: found.times[position], distance: Math.abs(Date.parse(slot.value) - wanted) }))
+    .sort((a, b) => a.distance - b.distance).slice(0, 6).map((item) => item.time).sort();
+  return { refusal: refuse(`${time} on ${found.day} is not free. Nothing was booked`, { nearestFreeTimes: nearest }) };
+}
+
+async function loadUpcoming({ supabase, business, phone }: Context) {
+  const { data, error } = await supabase
+    .from("appointments")
+    .select("id, customer_name, customer_phone, reason, start_at")
+    .eq("business_id", business.id)
+    .in("status", ["pending", "confirmed"])
+    .gt("start_at", new Date().toISOString())
+    .order("start_at")
+    .limit(1000);
+  if (error) throw error;
+  return data.filter((item) => isSamePhone(phone, item.customer_phone));
+}
+
+function describeTime(start: string, timezone: string) {
+  return { date: formatDate(start, timezone), time: formatTime(start, timezone) };
+}
+
+async function listAppointments(context: Context) {
+  const upcoming = await loadUpcoming(context);
+  return answer({
+    appointments: upcoming.map((item) => ({ appointmentId: item.id, name: item.customer_name, reason: item.reason ?? "", ...describeTime(item.start_at, context.business.timezone) })),
+  });
+}
+
+async function book(context: Context) {
+  const { supabase, business, phone, body } = context;
+  const name = text(body.name);
+  const reason = text(body.reason).slice(0, MAX_REASON_LENGTH);
+  if (!name || name.length > MAX_NAME_LENGTH) return refuse("Ask for the customer's full name first");
+  if (!reason) return refuse("Ask what the appointment is for first");
+
+  const upcoming = await loadUpcoming(context);
+  const wanted = localToInstant(text(body.date), Number(text(body.time).slice(0, 2)) * 60 + Number(text(body.time).slice(3, 5)), business.timezone);
+  // The assistant sometimes repeats a request that already worked.
+  if (wanted && upcoming.some((item) => Date.parse(item.start_at) === wanted)) return answer({ message: "This customer already has this appointment", ...describeTime(new Date(wanted).toISOString(), business.timezone) });
+  if (upcoming.length >= MAX_UPCOMING) return refuse(`This customer already has ${upcoming.length} upcoming appointments. They must contact the business to book more`);
+
+  const { start, refusal } = await chooseSlot(context);
+  if (!start) return refusal;
+
+  const { data: settings, error: settingsError } = await supabase.from("business_booking_settings").select("appointment_duration_minutes").eq("business_id", business.id).maybeSingle();
+  if (settingsError) throw settingsError;
+  const startAt = start.toISOString();
+  const { data: appointment, error } = await supabase
+    .from("appointments")
+    .insert({
+      business_id: business.id,
+      customer_name: name,
+      customer_phone: `+${phone}`,
+      reason,
+      source: "whatsapp",
+      start_at: startAt,
+      end_at: new Date(start.getTime() + (settings?.appointment_duration_minutes ?? 30) * 60_000).toISOString(),
+      status: "confirmed",
+    })
+    .select("id")
+    .single();
+  if (error) {
+    // Someone else took the time, or the owner closed it, since we checked.
+    if (error.code === "23P01" || error.code === "P0001") return refuse("That time was just taken. Nothing was booked. Check the free times again");
+    throw error;
+  }
+
+  const { data: owner } = await supabase.auth.admin.getUserById(business.owner_id);
+  await sendOwnerChangeEmail({ ownerEmail: owner.user?.email, businessName: business.name, customerName: name, customerPhone: `+${phone}`, serviceName: reason, change: "booked", via: "whatsapp", startAt, timezone: business.timezone });
+  return answer({ message: "Booked", appointmentId: appointment.id, ...describeTime(startAt, business.timezone) });
+}
+
+/** The appointment to change, only when it belongs to this customer. */
+async function findOwn(context: Context) {
+  const id = text(context.body.appointmentId);
+  const own = isUuid(id) && (await loadUpcoming(context)).some((item) => item.id === id);
+  return own ? loadManagedAppointment(context.supabase, id) : null;
+}
+
+async function change(context: Context, newStart: Date | null) {
+  const managed = await findOwn(context);
+  if (!managed) return refuse("No such upcoming appointment for this customer. List their appointments first");
+  const result = await changeForCustomer({ supabase: context.supabase, managed, newStart, via: "whatsapp", request: context.request });
+  if ("error" in result) return refuse(`${result.error}. Nothing was changed`);
+  return answer({ message: newStart ? "Moved" : "Cancelled", ...describeTime(result.appointment.start_at, context.business.timezone) });
+}
+
+async function move(context: Context) {
+  if (!(await findOwn(context))) return refuse("No such upcoming appointment for this customer. List their appointments first");
+  const { start, refusal } = await chooseSlot(context);
+  return start ? change(context, start) : refusal;
+}
+
+async function cancel(context: Context) {
+  return change(context, null);
+}

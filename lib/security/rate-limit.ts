@@ -14,6 +14,8 @@ export const RATE_LIMITS = {
   passwordReset: { name: "password-reset", limit: 10, windowSeconds: 600 },
   /** Counted per email address, so nobody's inbox can be flooded. */
   passwordResetPerEmail: { name: "password-reset-email", limit: 3, windowSeconds: 3600 },
+  /** Counted per WhatsApp customer: every request comes from the same assistant. */
+  whatsAppCustomer: { name: "whatsapp-customer", limit: 60, windowSeconds: 600 },
   publicAvailability: { name: "public-availability", limit: 120, windowSeconds: 60 },
 } satisfies Record<string, Policy>;
 

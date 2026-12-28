@@ -61,6 +61,12 @@ function AppointmentDetails({ appointment, now, businessId, timezone, onChanged 
         {appointment.customer_phone ? <a href={`tel:${appointment.customer_phone}`} className="font-semibold !text-[#315c39] !underline">{appointment.customer_phone}</a> : "No phone number"}
         {appointment.customer_email && <><br />{appointment.customer_email}</>}
       </p>
+      {appointment.source === "whatsapp" && (
+        <p className={`-mt-2 mb-5 rounded-2xl bg-[#eef8ea] px-4 py-3 text-sm ${mutedText}`}>
+          Booked on WhatsApp. We can&apos;t tell them about changes you make here, so{" "}
+          <a href={`https://wa.me/${appointment.customer_phone?.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer" className="font-semibold !text-[#315c39] !underline">message them on WhatsApp</a>.
+        </p>
+      )}
       <Notice notice={notice} />
       {open && step === "view" && (
         <div className="flex flex-wrap gap-2">
