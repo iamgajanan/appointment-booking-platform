@@ -1,7 +1,9 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
+import { Modal } from "@/components/dashboard/modal";
 import { cardClass, EmptyState, failure, inputClass, labelClass, mutedText, Notice, type NoticeState, PageHeader, primaryButton, secondaryButton, sendJson } from "@/components/dashboard/ui";
+import { type BusinessType, COMMON_SERVICES } from "@/lib/booking/business-type";
 
 type Service = { id: string; name: string; description: string | null; duration_minutes: number; price: number; is_active: boolean };
 type Form = { id: string | null; name: string; description: string; durationMinutes: number; price: string };
@@ -9,11 +11,12 @@ type Form = { id: string | null; name: string; description: string; durationMinu
 const NEW_SERVICE: Form = { id: null, name: "", description: "", durationMinutes: 30, price: "" };
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 
-export default function ServicesClient({ businessId, initialServices }: { businessId: string; initialServices: Service[] }) {
+export default function ServicesClient({ businessId, type, initialServices }: { businessId: string; type: BusinessType; initialServices: Service[] }) {
   const [services, setServices] = useState(initialServices);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<NoticeState>(null);
+  const [showCommon, setShowCommon] = useState(false);
   const url = `/api/businesses/${businessId}/services`;
 
   async function run(action: () => Promise<string>) {
@@ -52,6 +55,28 @@ export default function ServicesClient({ businessId, initialServices }: { busine
     });
   }
 
+  /** Adds the usual services for this type of business, and hides the others if asked. Nothing is deleted. */
+  function addCommon(hideOthers: boolean) {
+    setShowCommon(false);
+    void run(async () => {
+      const common = COMMON_SERVICES[type];
+      const isCommon = (service: Service) => common.some((item) => item.name.toLowerCase() === service.name.toLowerCase());
+      for (const item of common) {
+        const existing = services.find((service) => service.name.toLowerCase() === item.name.toLowerCase());
+        if (existing?.is_active) continue;
+        if (existing) replace((await sendJson(`${url}/${existing.id}`, "PATCH", { isActive: true })).service);
+        else {
+          const { service } = await sendJson(url, "POST", { ...item, description: "", price: 0 });
+          setServices((current) => [...current, service]);
+        }
+      }
+      for (const service of hideOthers ? services.filter((item) => item.is_active && !isCommon(item)) : []) {
+        replace((await sendJson(`${url}/${service.id}`, "PATCH", { isActive: false })).service);
+      }
+      return "Services updated. Edit each one to set your own price and duration.";
+    });
+  }
+
   function remove(service: Service) {
     if (!window.confirm(`Delete ${service.name}? Past appointments stay, but will no longer show this service. To stop new bookings only, choose Hide instead.`)) return;
     void run(async () => {
@@ -66,9 +91,20 @@ export default function ServicesClient({ businessId, initialServices }: { busine
   return (
     <>
       <PageHeader title="Services" description="What customers can book, how long it takes and what it costs.">
+        {COMMON_SERVICES[type].length > 0 && <button type="button" disabled={saving} onClick={() => setShowCommon(true)} className={secondaryButton}>Use common services</button>}
         <button type="button" onClick={() => setForm(form ? null : NEW_SERVICE)} className={primaryButton}>{form ? "Close form" : "+ Add service"}</button>
       </PageHeader>
       <Notice notice={notice} />
+      {showCommon && (
+        <Modal title={`Common services: ${type}`} onClose={() => setShowCommon(false)}>
+          <ul className="grid gap-2 text-sm">{COMMON_SERVICES[type].map((item) => <li key={item.name} className="flex justify-between gap-3 rounded-xl bg-[#f3f8f0] px-4 py-3"><span className="font-semibold">{item.name}</span><span>{item.durationMinutes} min</span></li>)}</ul>
+          <p className={`mt-4 text-sm ${mutedText}`}>They are added without a price. Hiding your other services keeps them, so you can show them again.</p>
+          <div className="mt-5 grid gap-2">
+            {services.some((service) => service.is_active) && <button type="button" onClick={() => addCommon(true)} className={primaryButton}>Add these and hide my others</button>}
+            <button type="button" onClick={() => addCommon(false)} className={services.some((service) => service.is_active) ? secondaryButton : primaryButton}>Add these</button>
+          </div>
+        </Modal>
+      )}
 
       {form && (
         <form onSubmit={save} className={`${cardClass} mb-6`}>
@@ -90,7 +126,7 @@ export default function ServicesClient({ businessId, initialServices }: { busine
           {services.map((service) => (
             <article key={service.id} className={`${cardClass} flex flex-col`}>
               <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{service.name}</h2>{!service.is_active && <span className="rounded-full bg-[#fff3d9] px-3 py-1 text-xs font-bold text-[#6f4b0c]">Hidden</span>}</div>
-              <p className="mt-1 text-sm font-semibold">{service.duration_minutes} min · ₹{Number(service.price).toLocaleString("en-IN")}</p>
+              <p className="mt-1 text-sm font-semibold">{service.duration_minutes} min · {Number(service.price) > 0 ? `₹${Number(service.price).toLocaleString("en-IN")}` : "No price"}</p>
               {service.description && <p className={`mt-2 text-sm ${mutedText}`}>{service.description}</p>}
               <div className="mt-auto flex flex-wrap gap-2 pt-4">
                 <button type="button" disabled={saving} onClick={() => setForm({ id: service.id, name: service.name, description: service.description ?? "", durationMinutes: service.duration_minutes, price: String(service.price) })} className={secondaryButton}>Edit</button>

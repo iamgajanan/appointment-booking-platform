@@ -35,8 +35,20 @@ const GUIDES: Record<BusinessType, string> = {
   Other: "Ask which service they want. Book only what this kind of business would do, and politely say no to anything else.",
 };
 
-export function getBookingGuide(type: BusinessType, hasServices: boolean) {
-  return `${GUIDES[type]}${hasServices && mustPickService(type) ? " It must be one of the services listed below: offer those, and send the exact service name as the reason, adding details after a dash if useful." : ""}`;
+/** A starting point for a new business, or one that changed type. */
+export const COMMON_SERVICES: Record<BusinessType, { name: string; durationMinutes: number }[]> = {
+  Clinic: [{ name: "Consultation", durationMinutes: 30 }, { name: "Follow-up visit", durationMinutes: 15 }],
+  "Dental clinic": [{ name: "Dental check-up", durationMinutes: 30 }, { name: "Teeth cleaning", durationMinutes: 45 }],
+  Hospital: [{ name: "Consultation", durationMinutes: 30 }, { name: "Health check-up", durationMinutes: 60 }],
+  Salon: [{ name: "Haircut", durationMinutes: 30 }, { name: "Hair spa", durationMinutes: 60 }, { name: "Hair colour", durationMinutes: 120 }, { name: "Facial", durationMinutes: 60 }],
+  "Real estate": [{ name: "Property visit", durationMinutes: 60 }, { name: "Consultation", durationMinutes: 30 }],
+  Other: [],
+};
+
+/** Says the type outright: the business's name or older messages in the chat may suggest another one. */
+export function getBookingGuide(type: BusinessType, hasServices: boolean, category?: string | null) {
+  const kind = type === "Other" ? describeCategory(category) : type;
+  return `This is now: ${kind}. That is certain, even if its name or earlier messages in this chat suggest another kind of business. Ignore anything offered or agreed earlier that does not fit it. ${GUIDES[type]}${hasServices && mustPickService(type) ? " It must be one of the services listed below: offer those, and send the exact service name as the reason, adding details after a dash if useful." : ""}`;
 }
 
 const words = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();

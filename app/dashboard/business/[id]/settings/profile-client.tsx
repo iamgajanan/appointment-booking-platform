@@ -40,7 +40,7 @@ export default function ProfileClient({ business }: { business: Business }) {
     setNotice(null);
     try {
       await sendJson(`/api/businesses/${business.id}`, "PATCH", details);
-      setNotice({ text: `Business profile saved.${details.category !== (business.category ?? "") ? " Check that your services match the new type: the WhatsApp assistant offers them." : ""}`, failed: false });
+      setNotice({ text: `Business profile saved.${details.category !== (business.category ?? "") ? " Now open Services and choose \"Use common services\", so customers are offered the right ones." : ""}`, failed: false });
       // The sidebar shows the name too.
       router.refresh();
     } catch (error) {

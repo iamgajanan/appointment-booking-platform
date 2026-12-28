@@ -724,7 +724,7 @@ describe("POST /api/bot/whatsapp", () => {
   it("books only a salon's own services, each with its own length", async () => {
     await supabase.db.query("update businesses set category = 'Salon' where id = $1", [BUSINESS.id]);
     await supabase.db.query("insert into services (business_id, name, duration_minutes, price) values ($1, 'Hair colour', 120, 2500)", [BUSINESS.id]);
-    expect(await ask("business")).toMatchObject({ bookingGuide: expect.stringMatching(/salon/), services: expect.stringMatching(/Hair colour \(120 minutes, ₹2,500\)/) });
+    expect(await ask("business")).toMatchObject({ bookingGuide: expect.stringMatching(/^This is now: Salon\..+earlier messages/), services: expect.stringMatching(/Hair colour \(120 minutes, ₹2,500\)/) });
     for (const reason of ["headache", ""]) {
       expect(await ask("times", { date: day, reason })).toMatchObject({ ok: false, services: expect.arrayContaining(["Hair colour"]) });
       expect(await ask("book", { ...booking, reason })).toMatchObject({ ok: false });
