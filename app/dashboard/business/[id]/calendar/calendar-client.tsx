@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Shimmer } from "@/components/dashboard/skeleton";
 import { failure, Notice, type NoticeState, primaryButton, sendJson } from "@/components/dashboard/ui";
 import { dayOfWeek, toLocal, todayIn } from "@/lib/booking/availability";
+import { overlapPeriods } from "@/lib/booking/hours";
+import type { StaffHour, StaffMember } from "@/lib/booking/staff";
 import { addDays, addMonths, formatDay, spanOnDate, weekOf } from "@/lib/calendar/dates";
 import { type View, VIEWS } from "@/lib/calendar/views";
 import type { OwnerAppointment } from "@/lib/dashboard/appointments";
@@ -38,14 +40,18 @@ type Props = {
   hours: Hour[];
   closures: Closure[];
   services: Service[];
+  staff: StaffMember[];
+  staffHours: StaffHour[];
 };
 
 const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 const iconButton = "grid h-11 w-11 place-items-center rounded-full border border-[#d5dfd0] bg-white hover:bg-[#f3f8f0]";
 
-export default function CalendarClient({ businessId, timezone, initialNow, initialView, initialDate, initialMonth, hours, closures, services }: Props) {
+export default function CalendarClient({ businessId, timezone, initialNow, initialView, initialDate, initialMonth, hours, closures, services, staff, staffHours }: Props) {
   const [view, setView] = useState(initialView);
   const [date, setDate] = useState(initialDate);
+  /** Whose calendar to show. Empty shows everyone. */
+  const [person, setPerson] = useState("");
   const [now, setNow] = useState(initialNow);
   const [months, setMonths] = useState<Record<string, CalendarMonth>>({ [initialMonth.month]: initialMonth });
   const [adding, setAdding] = useState<{ date: string; minutes: number } | null>(null);
@@ -94,19 +100,23 @@ export default function CalendarClient({ businessId, timezone, initialNow, initi
 
   const describeDay = useCallback((day: string): CalendarDay => {
     const closure = closures.find((item) => item.starts_on <= day && item.ends_on >= day);
-    const open = hours.filter((hour) => hour.day_of_week === dayOfWeek(day)).map((hour) => ({ from: minutesOf(hour.start_time), to: minutesOf(hour.end_time) }));
+    const own = staffHours.filter((hour) => hour.staff_id === person);
+    const onDay = (hour: Hour) => hour.day_of_week === dayOfWeek(day);
+    const periods = own.length ? overlapPeriods(hours.filter(onDay), own.filter(onDay)) : hours.filter(onDay);
+    const concerns = (item: { staff_id: string | null }) => !person || !item.staff_id || item.staff_id === person;
+    const open = periods.map((hour) => ({ from: minutesOf(hour.start_time), to: minutesOf(hour.end_time) }));
     const place = <Item extends { start_at: string; end_at: string }>(items: Item[]) => items.flatMap((item) => {
       const span = spanOnDate(item, day, timezone);
       return span ? [{ ...span, item }] : [];
     });
     return {
       date: day,
-      closed: closure ? closure.reason || "Day off" : open.length === 0 ? "Closed" : null,
+      closed: closure ? closure.reason || "Day off" : open.length ? null : hours.some(onDay) ? "Not working" : "Closed",
       open: closure ? [] : open,
-      appointments: place(data?.appointments ?? []).sort((a, b) => a.from - b.from),
-      blocks: place(data?.blocks ?? []),
+      appointments: place((data?.appointments ?? []).filter(concerns)).sort((a, b) => a.from - b.from || (a.item.staff_name ?? "").localeCompare(b.item.staff_name ?? "")),
+      blocks: place((data?.blocks ?? []).filter(concerns)),
     };
-  }, [closures, data, hours, timezone]);
+  }, [closures, data, hours, person, staffHours, timezone]);
 
   const week = useMemo(() => weekOf(date).map(describeDay), [date, describeDay]);
   const title = view === "month" ? formatDay(date, { month: "long", year: "numeric" })
@@ -137,6 +147,13 @@ export default function CalendarClient({ businessId, timezone, initialNow, initi
           ))}
         </div>
       </div>
+      {staff.length > 0 && (
+        <div role="group" aria-label="Show calendar of" className="mb-4 flex gap-2 overflow-x-auto pb-1">
+          {[{ id: "", name: "Everyone" }, ...staff].map((member) => (
+            <button key={member.id} type="button" aria-pressed={person === member.id} onClick={() => setPerson(member.id)} className={`shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold transition-colors ${person === member.id ? "bg-[#17221d] text-white" : "border border-[#d5dfd0] bg-white text-[#4a5a4f]"}`}>{member.name}</button>
+          ))}
+        </div>
+      )}
       <Notice notice={notice} />
 
       {view === "day" && (
@@ -155,7 +172,7 @@ export default function CalendarClient({ businessId, timezone, initialNow, initi
         <div key={`${view}-${view === "month" ? month : view === "week" ? week[0].date : date}`} className="page-enter">
           {view === "month"
             ? <MonthGrid date={date} today={today} describeDay={describeDay} onChoose={(day) => show("day", day)} />
-            : <TimeGrid days={view === "day" ? [describeDay(date)] : week} chosen={date} today={today} nowMinutes={toLocal(now, timezone).minutes} onAdd={(day, minutes) => setAdding({ date: day, minutes })} onSelect={setSelected} onChooseDay={(day) => show("day", day)} />}
+            : <TimeGrid days={view === "day" ? [describeDay(date)] : week} chosen={date} today={today} showStaff={staff.length > 0 && !person} nowMinutes={toLocal(now, timezone).minutes} onAdd={(day, minutes) => setAdding({ date: day, minutes })} onSelect={setSelected} onChooseDay={(day) => show("day", day)} />}
         </div>
       )}
 
@@ -166,8 +183,8 @@ export default function CalendarClient({ businessId, timezone, initialNow, initi
         <span>Times are in {timezone}.</span>
       </p>
 
-      {adding && <EntryDialog businessId={businessId} timezone={timezone} services={services} start={adding} onSaved={changed} onClose={() => setAdding(null)} />}
-      {selected && <DetailsDialog businessId={businessId} timezone={timezone} now={now} selected={selected} onChanged={changed} onClose={() => setSelected(null)} />}
+      {adding && <EntryDialog businessId={businessId} timezone={timezone} services={services} staff={staff} person={person} start={adding} onSaved={changed} onClose={() => setAdding(null)} />}
+      {selected && <DetailsDialog businessId={businessId} timezone={timezone} now={now} staff={staff} selected={selected} onChanged={changed} onClose={() => setSelected(null)} />}
     </>
   );
 }

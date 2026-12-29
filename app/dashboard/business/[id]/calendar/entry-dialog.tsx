@@ -4,11 +4,14 @@ import { type FormEvent, useState } from "react";
 import { Modal } from "@/components/dashboard/modal";
 import { useOwnerRequest } from "@/components/dashboard/owner-request";
 import { inputClass, labelClass, mutedText, primaryButton } from "@/components/dashboard/ui";
+import { StaffSelect } from "@/components/dashboard/staff-select";
+import type { StaffMember } from "@/lib/booking/staff";
 import { fromTimeInput, localToInstant, toTimeInput } from "@/lib/calendar/dates";
 import { formatDateTime } from "@/lib/format";
 import type { Service } from "./calendar-client";
 
-type FormProps = { businessId: string; timezone: string; start: { date: string; minutes: number }; onSaved: (message: string) => void };
+/** `person`: whose calendar is open, if anyone's. */
+type FormProps = { staff: StaffMember[]; person: string; businessId: string; timezone: string; start: { date: string; minutes: number }; onSaved: (message: string) => void };
 type Props = FormProps & { services: Service[]; onClose: () => void };
 
 export default function EntryDialog({ services, onClose, ...form }: Props) {
@@ -30,8 +33,8 @@ function describeSent(channels: (string | false)[]) {
   return sent.length ? ` Confirmation sent by ${new Intl.ListFormat("en").format(sent as string[])}.` : "";
 }
 
-function BookingForm({ businessId, timezone, start, services, onSaved }: FormProps & { services: Service[] }) {
-  const [form, setForm] = useState({ serviceId: services[0]?.id ?? "", date: start.date, time: toTimeInput(start.minutes), customerName: "", customerPhone: "", customerEmail: "" });
+function BookingForm({ businessId, timezone, start, services, staff, person, onSaved }: FormProps & { services: Service[] }) {
+  const [form, setForm] = useState({ serviceId: services[0]?.id ?? "", staffId: person || (staff[0]?.id ?? ""), date: start.date, time: toTimeInput(start.minutes), customerName: "", customerPhone: "", customerEmail: "" });
   const { saving, save, refusal, reset, fail } = useOwnerRequest<{ appointment: { start_at: string }; emailSent: boolean; smsSent: boolean; whatsAppSent: boolean }>(`/api/businesses/${businessId}/appointments`, "POST", ({ appointment, emailSent, smsSent, whatsAppSent }) =>
     onSaved(`${form.customerName.trim()} is booked for ${formatDateTime(appointment.start_at, timezone)}.${describeSent([emailSent && "email", smsSent && "SMS", whatsAppSent && "WhatsApp"])}`));
 
@@ -53,6 +56,7 @@ function BookingForm({ businessId, timezone, start, services, onSaved }: FormPro
       <label className={labelClass}>Phone (optional)<input type="tel" maxLength={32} autoComplete="off" value={form.customerPhone} onChange={(event) => set("customerPhone", event.target.value)} className={inputClass} /></label>
       <label className={labelClass}>Email (optional, for confirmation and reminder)<input type="email" maxLength={254} autoComplete="off" value={form.customerEmail} onChange={(event) => set("customerEmail", event.target.value)} className={inputClass} /></label>
       {services.length > 0 && <label className={labelClass}>Service<select value={form.serviceId} onChange={(event) => set("serviceId", event.target.value)} className={inputClass}>{services.map((service) => <option key={service.id} value={service.id}>{service.name} · {service.duration_minutes} min</option>)}</select></label>}
+      {staff.length > 0 && <StaffSelect staff={staff} value={form.staffId} onChange={(value) => set("staffId", value)} />}
       <div className="grid grid-cols-2 gap-3">
         <label className={labelClass}>Date<input type="date" required value={form.date} onChange={(event) => set("date", event.target.value)} className={inputClass} /></label>
         <label className={labelClass}>Time<input type="time" required value={form.time} onChange={(event) => set("time", event.target.value)} className={inputClass} /></label>
@@ -63,8 +67,8 @@ function BookingForm({ businessId, timezone, start, services, onSaved }: FormPro
   );
 }
 
-function BlockForm({ businessId, timezone, start, onSaved }: FormProps) {
-  const [form, setForm] = useState({ date: start.date, from: toTimeInput(start.minutes), to: toTimeInput(Math.min(24 * 60 - 1, start.minutes + 60)), reason: "" });
+function BlockForm({ businessId, timezone, start, staff, person, onSaved }: FormProps) {
+  const [form, setForm] = useState({ date: start.date, from: toTimeInput(start.minutes), to: toTimeInput(Math.min(24 * 60 - 1, start.minutes + 60)), reason: "", staffId: person });
   const { saving, save, refusal, reset, fail } = useOwnerRequest<{ existingBookings: number }>(`/api/businesses/${businessId}/blocks`, "POST", ({ existingBookings: count }) =>
     onSaved(count ? `Time blocked. ${count} existing ${count === 1 ? "booking overlaps and is" : "bookings overlap and are"} not cancelled.` : "Time blocked. Customers can't book it."));
 
@@ -78,12 +82,13 @@ function BlockForm({ businessId, timezone, start, onSaved }: FormProps) {
     const from = localToInstant(form.date, fromTimeInput(form.from), timezone);
     const to = localToInstant(form.date, fromTimeInput(form.to), timezone);
     if (from === null || to === null) return fail("That time does not exist on this date");
-    void save({ startAt: new Date(from).toISOString(), endAt: new Date(to).toISOString(), reason: form.reason });
+    void save({ startAt: new Date(from).toISOString(), endAt: new Date(to).toISOString(), reason: form.reason, staffId: form.staffId });
   }
 
   return (
     <form onSubmit={submit} className="grid gap-4">
       <p className={`text-sm ${mutedText}`}>Customers can&apos;t book this time. For whole days, add a holiday in Hours and holidays.</p>
+      {staff.length > 0 && <StaffSelect label="Whose time" everyone staff={staff} value={form.staffId} onChange={(value) => set("staffId", value)} />}
       <label className={labelClass}>Date<input type="date" required value={form.date} onChange={(event) => set("date", event.target.value)} className={inputClass} /></label>
       <div className="grid grid-cols-2 gap-3">
         <label className={labelClass}>From<input type="time" required value={form.from} onChange={(event) => set("from", event.target.value)} className={inputClass} /></label>

@@ -4,12 +4,13 @@ import { useState } from "react";
 import { Modal } from "@/components/dashboard/modal";
 import { MoveForm } from "@/components/dashboard/move-form";
 import { failure, mutedText, Notice, type NoticeState, primaryButton, secondaryButton, sendJson, StatusBadge } from "@/components/dashboard/ui";
+import { describeVisit, type StaffMember } from "@/lib/booking/staff";
 import type { OwnerAppointment } from "@/lib/dashboard/appointments";
 import type { TimeBlock } from "@/lib/dashboard/calendar";
 import { formatDateTime, formatTime } from "@/lib/format";
 import type { Selected } from "./calendar-client";
 
-type Shared = { businessId: string; timezone: string; onChanged: (message: string) => void };
+type Shared = { businessId: string; timezone: string; staff: StaffMember[]; onChanged: (message: string) => void };
 type Props = Shared & { now: number; selected: Selected; onClose: () => void };
 
 export default function DetailsDialog({ selected, now, onClose, ...shared }: Props) {
@@ -35,18 +36,18 @@ function useAction(onChanged: Shared["onChanged"]) {
   return { saving, notice, run };
 }
 
-function BlockDetails({ block, businessId, timezone, onChanged }: Shared & { block: TimeBlock }) {
+function BlockDetails({ block, businessId, timezone, staff, onChanged }: Shared & { block: TimeBlock }) {
   const { saving, notice, run } = useAction(onChanged);
   return (
     <>
-      <p className="mb-5 text-sm">{formatDateTime(block.start_at, timezone)} – {formatTime(block.end_at, timezone)}</p>
+      <p className="mb-5 text-sm">{formatDateTime(block.start_at, timezone)} – {formatTime(block.end_at, timezone)}{staff.length > 0 && ` · ${block.staff_id ? staff.find((member) => member.id === block.staff_id)?.name ?? "Hidden team member" : "Everyone"}`}</p>
       <Notice notice={notice} />
       <button type="button" disabled={saving} onClick={() => run(() => sendJson(`/api/businesses/${businessId}/blocks/${block.id}`, "DELETE"), "Time unblocked. Customers can book it again.")} className={primaryButton}>Unblock this time</button>
     </>
   );
 }
 
-function AppointmentDetails({ appointment, now, businessId, timezone, onChanged }: Shared & { appointment: OwnerAppointment; now: number }) {
+function AppointmentDetails({ appointment, now, businessId, timezone, staff, onChanged }: Shared & { appointment: OwnerAppointment; now: number }) {
   const { saving, notice, run } = useAction(onChanged);
   const [step, setStep] = useState<"view" | "move" | "cancel">("view");
   const open = appointment.status !== "completed" && appointment.status !== "cancelled";
@@ -56,7 +57,7 @@ function AppointmentDetails({ appointment, now, businessId, timezone, onChanged 
     <>
       <StatusBadge status={appointment.status} />
       <p className="mt-3 text-sm font-semibold">{formatDateTime(appointment.start_at, timezone)} – {formatTime(appointment.end_at, timezone)}</p>
-      <p className={`mt-1 text-sm ${mutedText}`}>{appointment.service_name}</p>
+      <p className={`mt-1 text-sm ${mutedText}`}>{describeVisit(appointment.service_name, appointment.staff_name)}</p>
       <p className="mb-5 mt-3 break-all text-sm">
         {appointment.customer_phone ? <a href={`tel:${appointment.customer_phone}`} className="font-semibold !text-[#315c39] !underline">{appointment.customer_phone}</a> : "No phone number"}
         {appointment.customer_email && <><br />{appointment.customer_email}</>}
@@ -81,7 +82,7 @@ function AppointmentDetails({ appointment, now, businessId, timezone, onChanged 
           <div className="flex flex-wrap gap-2"><button type="button" disabled={saving} onClick={() => setStatus("cancelled", `${appointment.customer_name}'s appointment is cancelled.`)} className={primaryButton}>Yes, cancel it</button><button type="button" onClick={() => setStep("view")} className={secondaryButton}>Keep it</button></div>
         </div>
       )}
-      {step === "move" && <MoveForm businessId={businessId} timezone={timezone} appointment={appointment} onMoved={({ start_at }) => onChanged(`${appointment.customer_name} is moved to ${formatDateTime(start_at, timezone)}.`)} onClose={() => setStep("view")} />}
+      {step === "move" && <MoveForm businessId={businessId} timezone={timezone} appointment={appointment} staff={staff} onMoved={({ start_at, staff_name }) => onChanged(`${appointment.customer_name} is moved to ${formatDateTime(start_at, timezone)}${staff_name ? ` with ${staff_name}` : ""}.`)} onClose={() => setStep("view")} />}
     </>
   );
 }

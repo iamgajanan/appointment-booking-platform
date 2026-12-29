@@ -1,3 +1,4 @@
+import { describeVisit, loadStaffName } from "@/lib/booking/staff";
 import { HOUR_REMINDER } from "@/lib/notifications/hour-reminder";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
@@ -10,26 +11,31 @@ const DEFAULT_REMINDER_HOURS = 24;
 export async function loadManagedAppointment(supabase: AdminClient, appointmentId: string) {
   const { data: appointment, error } = await supabase
     .from("appointments")
-    .select("id, business_id, service_id, customer_name, customer_phone, customer_email, reason, start_at, end_at, status")
+    .select("id, business_id, service_id, staff_id, customer_name, customer_phone, customer_email, reason, start_at, end_at, status")
     .eq("id", appointmentId)
     .maybeSingle();
   if (error) throw new Error("Unable to load the appointment");
   if (!appointment) return null;
 
-  const [business, settings, service] = await Promise.all([
+  const [business, settings, service, staffName] = await Promise.all([
     supabase.from("businesses").select("id, owner_id, name, slug, timezone, phone, whatsapp_enabled, whatsapp_instance").eq("id", appointment.business_id).single(),
     supabase.from("business_booking_settings").select("appointment_duration_minutes, cancellation_notice_hours").eq("business_id", appointment.business_id).maybeSingle(),
     appointment.service_id
       ? supabase.from("services").select("name, duration_minutes").eq("id", appointment.service_id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
+    loadStaffName(supabase, appointment.staff_id),
   ]);
   if (business.error || settings.error || service.error) throw new Error("Unable to load the appointment");
 
+  const what = (service.data?.name as string | undefined) ?? (appointment.reason as string | null);
   return {
     appointment,
     business: business.data,
     timezone: (business.data.timezone as string | null) || "UTC",
-    serviceName: (service.data?.name as string | undefined) ?? (appointment.reason as string | null),
+    what,
+    staffName,
+    /** With the person's name, when there is one. */
+    serviceName: describeVisit(what, staffName),
     durationMinutes: (service.data?.duration_minutes ?? settings.data?.appointment_duration_minutes ?? 30) as number,
     noticeHours: (settings.data?.cancellation_notice_hours ?? DEFAULT_NOTICE_HOURS) as number,
   };

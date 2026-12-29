@@ -33,6 +33,8 @@ import { POST as addClosure } from "@/app/api/businesses/[id]/closures/route";
 import { PUT as saveHours } from "@/app/api/businesses/[id]/hours/route";
 import { DELETE as deleteService, PATCH as changeService } from "@/app/api/businesses/[id]/services/[serviceId]/route";
 import { POST as addService } from "@/app/api/businesses/[id]/services/route";
+import { DELETE as deleteStaff, PATCH as changeStaff } from "@/app/api/businesses/[id]/staff/[staffId]/route";
+import { POST as addStaff } from "@/app/api/businesses/[id]/staff/route";
 import { DELETE as unblockTime } from "@/app/api/businesses/[id]/blocks/[blockId]/route";
 import { POST as blockTime } from "@/app/api/businesses/[id]/blocks/route";
 import { GET as getCalendar } from "@/app/api/businesses/[id]/calendar/route";
@@ -954,5 +956,125 @@ describe("GET /api/cron/appointment-reminders", () => {
     await insertDueAppointment();
     await supabase.db.query("insert into business_notification_settings (business_id, email_reminders) values ($1, false)", [BUSINESS.id]);
     expect(await (await run()).json()).toMatchObject({ sent: 0, disabled: 1 });
+  });
+});
+
+describe("a business with several doctors", () => {
+  const params = { params: Promise.resolve({ id: BUSINESS.id }) };
+  const send = (body: unknown, method = "POST") => new Request("http://localhost/", { method, body: JSON.stringify(body) });
+  const memberParams = (staffId: string, id = BUSINESS.id) => ({ params: Promise.resolve({ id, staffId }) });
+  const add = async (name: string) => (await (await addStaff(send({ name }), params)).json()) as { staff: { id: string }; assigned: number };
+  const book = async (staffId?: string, time = "10:00") => {
+    const start = indiaTime(day, time);
+    const response = await createBooking(send({ slug: BUSINESS.slug, serviceId: SERVICE.id, customerName: "Asha", customerPhone: "9876543210", startAt: start, endAt: new Date(Date.parse(start) + 30 * 60_000).toISOString(), staffId }));
+    return { status: response.status, ...(await response.json()) };
+  };
+  const times = async (staffId = "", date = day): Promise<string[]> => {
+    const response = await getAvailability(new Request(`http://localhost/?slug=${BUSINESS.slug}&date=${date}&serviceId=${SERVICE.id}&staffId=${staffId}`));
+    const { slots } = await response.json();
+    expect(Object.keys(slots[0] ?? { label: 1, value: 1 }).sort()).toEqual(["label", "value"]);
+    return slots.map((slot: { value: string }) => slot.value);
+  };
+  const ten = new Date(indiaTime(day, "10:00")).toISOString();
+  let asha = "";
+  let ravi = "";
+
+  beforeEach(async () => {
+    await signIn(OWNER);
+    asha = (await add("Dr Asha Rao")).staff.id;
+    ravi = (await add("Dr Ravi")).staff.id;
+  });
+
+  it("lets two people be booked at once, but never one person twice", async () => {
+    expect(await book(asha)).toMatchObject({ status: 201, staffName: "Dr Asha Rao" });
+    expect((await book(asha)).status).toBe(409);
+    expect(await times(asha)).not.toContain(ten);
+    expect(await times()).toContain(ten);
+    expect(await book()).toMatchObject({ status: 201, staffName: "Dr Ravi" });
+    expect((await book()).status).toBe(409);
+    expect(await times()).not.toContain(ten);
+  });
+
+  it("gives simultaneous bookings with anyone to different people", async () => {
+    const results = await Promise.all([book(), book(), book()]);
+    expect(results.map((result) => result.status).sort()).toEqual([201, 201, 409]);
+    expect(results.map((result) => result.staffName).filter(Boolean).sort()).toEqual(["Dr Asha Rao", "Dr Ravi"]);
+  });
+
+  it("follows each person's own hours and blocked time", async () => {
+    const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+    const save = (hours: unknown) => changeStaff(send({ name: "Dr Asha Rao", role: "Dentist", hours }, "PATCH"), memberParams(asha));
+    expect((await save([{ dayOfWeek: weekday, startTime: "08:00", endTime: "11:00" }])).status).toBe(200);
+    const own = await times(asha);
+    expect([own[0], own.at(-1)]).toEqual([indiaTime(day, "09:00"), indiaTime(day, "10:30")]);
+    expect((await book(asha, "14:00")).status).toBe(409);
+    expect((await save([])).status).toBe(400);
+    expect((await save(null)).status).toBe(200);
+    expect(await times(asha)).toContain(indiaTime(day, "14:00"));
+
+    const block = await blockTime(send({ startAt: ten, endAt: indiaTime(day, "10:30"), staffId: ravi }), params);
+    expect(block.status).toBe(201);
+    expect(await times(ravi)).not.toContain(ten);
+    expect(await times(asha)).toContain(ten);
+    expect((await book(ravi)).status).toBe(409);
+  });
+
+  it("lets the owner book and move between people", async () => {
+    const add = (staffId?: string) => addAppointment(send({ customerName: "Asha", serviceId: SERVICE.id, startAt: ten, staffId }), params);
+    expect(await (await add()).json()).toMatchObject({ error: "Choose who the appointment is with" });
+    const { appointment } = await (await add(asha)).json();
+    const { appointment: other } = await (await add(ravi)).json();
+    const change = (id: string, body: object) => updateAppointment(send(body, "PATCH"), { params: Promise.resolve({ id: BUSINESS.id, appointmentId: id }) });
+    expect((await change(appointment.id, { staff_id: ravi })).status).toBe(400);
+    expect((await change(other.id, { status: "cancelled" })).status).toBe(200);
+    expect(await (await change(appointment.id, { staff_id: ravi })).json()).toMatchObject({ appointment: { staff_id: ravi } });
+  });
+
+  it("gives existing bookings to the first person added", async () => {
+    await supabase.db.query("delete from staff where business_id = $1", [BUSINESS.id]);
+    await insertAppointment();
+    expect((await add("Dr New")).assigned).toBe(1);
+    expect((await add("Dr Second")).assigned).toBe(0);
+  });
+
+  it("keeps the name of people with bookings, and keeps other owners out", async () => {
+    await book(asha);
+    expect((await deleteStaff(send({}, "DELETE"), memberParams(asha))).status).toBe(409);
+    expect((await deleteStaff(send({}, "DELETE"), memberParams(ravi))).status).toBe(200);
+    expect((await changeStaff(send({ isActive: false }, "PATCH"), memberParams(asha))).status).toBe(200);
+    // Back to one shared calendar, where that booking still counts.
+    expect(await times()).not.toContain(ten);
+    expect((await book(asha, "12:00")).status).toBe(400);
+    expect((await book(undefined, "12:00")).status).toBe(201);
+
+    await signIn(OTHER_OWNER);
+    expect((await changeStaff(send({ isActive: true }, "PATCH"), memberParams(asha))).status).toBe(404);
+    expect((await changeStaff(send({ isActive: true }, "PATCH"), memberParams(asha, OTHER_BUSINESS.id))).status).toBe(404);
+  });
+
+  it("moves a customer's booking with the same person, or anyone once that person has left", async () => {
+    const { appointment } = await book(asha);
+    const move = async (time: string) => (await changeBooking(send({ action: "reschedule", startAt: indiaTime(day, time) }), { params: Promise.resolve({ token: createManageToken(appointment.id) }) })).json();
+    expect(await move("11:00")).toMatchObject({ staffName: "Dr Asha Rao", serviceName: `${SERVICE.name} with Dr Asha Rao` });
+    await changeStaff(send({ isActive: false }, "PATCH"), memberParams(asha));
+    expect(await move("12:00")).toMatchObject({ staffName: "Dr Ravi" });
+  });
+
+  it("lets WhatsApp customers choose", async () => {
+    await signIn(ADMIN);
+    const { key } = await (await createBotKey()).json();
+    await supabase.db.query("update businesses set plan = 'ai', whatsapp_enabled = true, whatsapp_instance = 'asha-clinic' where id = $1", [BUSINESS.id]);
+    const ask = async (action: string, body: object = {}, phone = "919876543210") => (await askBot(new Request("http://localhost/", {
+      method: "POST", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify({ action, instance: "asha-clinic", customerPhone: phone, ...body }),
+    }))).json();
+    expect((await ask("business")).bookingGuide).toContain("Dr Asha Rao; Dr Ravi");
+    const booking = { date: day, time: "10:00", name: "Meena", reason: "Toothache with Dr Asha" };
+    expect(await ask("times", booking)).toMatchObject({ with: "Dr Asha Rao" });
+    expect(await ask("book", booking)).toMatchObject({ ok: true, message: `Booked at ${BUSINESS.name} with Dr Asha Rao` });
+    expect(await ask("book", booking, "918888877777")).toMatchObject({ ok: false, message: expect.stringContaining("with Dr Asha Rao") });
+    expect(await ask("book", { ...booking, reason: "Toothache" }, "918888877777")).toMatchObject({ ok: true, message: expect.stringContaining("Dr Ravi") });
+    const { appointments } = await ask("list");
+    expect(appointments).toMatchObject([{ reason: "Toothache", with: "Dr Asha Rao" }]);
+    expect(await ask("move", { appointmentId: appointments[0].appointmentId, date: day, time: "11:00" })).toMatchObject({ ok: true, message: "Moved. It is with Dr Asha Rao" });
   });
 });

@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { todayIn } from "@/lib/booking/availability";
+import { findFreeStaff } from "@/lib/booking/day-slots";
+import { describeVisit, loadActiveStaff } from "@/lib/booking/staff";
 import { isValidEmail, isValidPhone, MAX_NAME_LENGTH } from "@/lib/booking/customer";
 import { getManagePath } from "@/lib/booking/manage-link";
 import { reportFailure } from "@/lib/monitoring/report-failure";
@@ -25,7 +28,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { slug, serviceId, customerName, customerPhone, customerEmail, startAt, endAt } = body ?? {};
+    const { slug, serviceId, customerName, customerPhone, customerEmail, startAt, endAt, staffId } = body ?? {};
 
     const normalizedName = typeof customerName === "string" ? customerName.trim() : "";
     const normalizedPhone = typeof customerPhone === "string" ? customerPhone.trim() : "";
@@ -89,7 +92,13 @@ export async function POST(request: Request) {
       serviceName = service.name;
     }
 
-    const { data: conflict, error: conflictError } = await supabase
+    const staff = await loadActiveStaff(supabase, business.id);
+    const wantedStaff = typeof staffId === "string" && staffId ? staffId : null;
+    if (wantedStaff && !staff.some((member) => member.id === wantedStaff)) {
+      return NextResponse.json({ error: "This person is not available. Choose someone else" }, { status: 400 });
+    }
+
+    const { data: conflict, error: conflictError } = staff.length ? { data: null, error: null } : await supabase
       .from("appointments")
       .select("id")
       .eq("business_id", business.id)
@@ -108,10 +117,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "This time slot is no longer available" }, { status: 409 });
     }
 
-    const { data: appointment, error } = await supabase
+    // Without a preference, whoever is free. If someone else takes them first, try the next person.
+    const timezone = business.timezone || "UTC";
+    const candidates = wantedStaff ? [wantedStaff]
+      : staff.length ? await findFreeStaff(supabase, business.id, timezone, todayIn(timezone, start.getTime()), start, { serviceId: normalizedServiceId || null })
+        : [null];
+    if (!candidates.length) return NextResponse.json({ error: "This time slot is no longer available" }, { status: 409 });
+    const insertFor = (person: string | null) => supabase
       .from("appointments")
       .insert({
         business_id: business.id,
+        staff_id: person,
         service_id: normalizedServiceId || null,
         customer_name: normalizedName,
         customer_phone: normalizedPhone || null,
@@ -121,31 +137,39 @@ export async function POST(request: Request) {
         status: "confirmed",
         source: "website",
       })
-      .select("id, start_at, end_at, status")
+      .select("id, staff_id, start_at, end_at, status")
       .single();
+    let { data: appointment, error } = await insertFor(candidates[0]);
+    for (const person of candidates.slice(1)) {
+      if (error?.code !== "23P01") break;
+      ({ data: appointment, error } = await insertFor(person));
+    }
 
-    if (error) {
-      if (error.code === "23P01" || /overlap|outside business hours|closed on this date|time is blocked|duration|future|booking window/i.test(error.message)) {
+    if (error || !appointment) {
+      if (!error) throw new Error("Booking was not returned");
+      if (error.code === "23P01" || /overlap|outside (business|working) hours|closed on this date|time is blocked|duration|future|booking window/i.test(error.message)) {
         return NextResponse.json({ error: "This appointment is not available for the selected time" }, { status: 409 });
       }
-      if (/service is not available|business is not accepting/i.test(error.message)) {
+      if (/(service|staff member) is not available|business is not accepting/i.test(error.message)) {
         return NextResponse.json({ error: "This appointment is not available for the selected service or business" }, { status: 400 });
       }
       await reportFailure("Create booking", { code: error.code });
       return NextResponse.json({ error: "Unable to create appointment" }, { status: 400 });
     }
 
+    const staffName = staff.find((member) => member.id === appointment.staff_id)?.name ?? null;
+    const visit = describeVisit(serviceName, staffName);
     const [settings, { data: owner }] = await Promise.all([loadSettings(supabase, business.id), supabase.auth.admin.getUserById(business.owner_id)]);
     const [updatesUrl] = await Promise.all([
       settings.send_whatsapp ? getUpdatesLink(business, normalizedPhone) : null,
       sendOwnerChangeEmail({
         ownerEmail: owner.user?.email, businessName: business.name, customerName: normalizedName, customerPhone: normalizedPhone, customerEmail: normalizedEmail,
-        serviceName, change: "booked", startAt: appointment.start_at, timezone: business.timezone,
+        serviceName: visit, change: "booked", startAt: appointment.start_at, timezone: business.timezone,
       }),
-      notifyCustomer({ settings, business, appointment, customer: { name: normalizedName, phone: normalizedPhone, email: normalizedEmail }, serviceName, status: "confirmed", request }),
+      notifyCustomer({ settings, business, appointment, customer: { name: normalizedName, phone: normalizedPhone, email: normalizedEmail }, serviceName: visit, status: "confirmed", request }),
     ]);
 
-    return NextResponse.json({ appointment, managePath: getManagePath(appointment.id), updatesUrl }, { status: 201 });
+    return NextResponse.json({ appointment: { id: appointment.id, start_at: appointment.start_at, end_at: appointment.end_at, status: appointment.status }, staffName, managePath: getManagePath(appointment.id), updatesUrl }, { status: 201 });
   } catch (error) {
     // Anything that reaches here is our fault, not the customer's.
     await reportFailure("Create booking", { error });

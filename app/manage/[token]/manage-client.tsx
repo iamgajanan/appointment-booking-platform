@@ -10,6 +10,7 @@ type Slot = { value: string; label: string };
 type Props = {
   business: { name: string; slug: string; phone: string | null; timezone: string };
   serviceId: string | null;
+  staffId: string | null;
   serviceName: string | null;
   noticeHours: number;
   initialAppointment: Appointment;
@@ -19,10 +20,11 @@ type Props = {
 const primaryButton = "rounded-full bg-[#17221d] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50";
 const secondaryButton = "rounded-full border border-[#dce5d8] bg-white px-5 py-3 text-sm font-semibold text-[#17221d] disabled:opacity-50";
 
-export default function ManageClient({ business, serviceId, serviceName, noticeHours, initialAppointment, initialBlock }: Props) {
+export default function ManageClient({ business, serviceId, staffId, serviceName: initialServiceName, noticeHours, initialAppointment, initialBlock }: Props) {
   const { token } = useParams<{ token: string }>();
   const today = todayIn(business.timezone);
   const [appointment, setAppointment] = useState(initialAppointment);
+  const [serviceName, setServiceName] = useState(initialServiceName);
   const [block, setBlock] = useState(initialBlock);
   const [mode, setMode] = useState<"view" | "cancel" | "reschedule">("view");
   const [date, setDate] = useState(today);
@@ -38,7 +40,7 @@ export default function ManageClient({ business, serviceId, serviceName, noticeH
     const controller = new AbortController();
     async function loadSlots() {
       setSlots(null); setSlot(null); setError(""); setClosedReason("");
-      const query = new URLSearchParams({ slug: business.slug, date, ...(serviceId ? { serviceId } : {}) });
+      const query = new URLSearchParams({ slug: business.slug, date, ...(serviceId ? { serviceId } : {}), ...(staffId ? { staffId } : {}) });
       try {
         const response = await fetch(`/api/public/availability?${query}`, { signal: controller.signal });
         const result = await response.json();
@@ -51,7 +53,7 @@ export default function ManageClient({ business, serviceId, serviceName, noticeH
     }
     loadSlots();
     return () => controller.abort();
-  }, [mode, date, business.slug, serviceId]);
+  }, [mode, date, business.slug, serviceId, staffId]);
 
   async function submit(body: { action: "cancel" } | { action: "reschedule"; startAt: string }) {
     setSaving(true); setError(""); setMessage("");
@@ -60,6 +62,7 @@ export default function ManageClient({ business, serviceId, serviceName, noticeH
       const result = await response.json();
       if (!response.ok) { setError(result.error ?? "Unable to change the appointment"); return; }
       setAppointment(result.appointment);
+      setServiceName(result.serviceName);
       setMode("view");
       if (body.action === "cancel") setBlock("cancelled");
       setMessage(body.action === "cancel" ? "Your appointment is cancelled." : "Your appointment is moved to the new time.");

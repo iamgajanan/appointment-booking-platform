@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getManageUrl } from "@/lib/booking/manage-link";
+import { describeVisit, loadStaffName } from "@/lib/booking/staff";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { sendAppointmentEmail } from "@/lib/notifications/email";
 import { isHourReminderDue, sendHourReminder } from "@/lib/notifications/hour-reminder";
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
   const until = new Date(now.getTime() + maximumReminderHours * 60 * 60 * 1000);
   const { data: appointments, error } = await supabase
     .from("appointments")
-    .select("id, business_id, service_id, customer_name, customer_phone, customer_email, reason, start_at, end_at, status, created_at")
+    .select("id, business_id, service_id, staff_id, customer_name, customer_phone, customer_email, reason, start_at, end_at, status, created_at")
     .in("status", ["pending", "confirmed"])
     .gte("start_at", now.toISOString())
     .lte("start_at", until.toISOString())
@@ -76,7 +77,7 @@ export async function GET(request: Request) {
       const { data: service } = appointment.service_id
         ? await supabase.from("services").select("name").eq("id", appointment.service_id).maybeSingle()
         : { data: null };
-      if (await sendHourReminder(supabase, settings, business, appointment, service?.name ?? appointment.reason)) hourReminders += 1;
+      if (await sendHourReminder(supabase, settings, business, appointment, describeVisit(service?.name ?? appointment.reason, await loadStaffName(supabase, appointment.staff_id)))) hourReminders += 1;
     }
 
     const remindersEnabled = settings.email_reminders;
@@ -131,7 +132,7 @@ export async function GET(request: Request) {
     const { data: service } = appointment.service_id
       ? await supabase.from("services").select("name").eq("id", appointment.service_id).maybeSingle()
       : { data: null };
-    const details = { customerName: appointment.customer_name, serviceName: service?.name ?? appointment.reason, startAt: appointment.start_at, status: "reminder" };
+    const details = { customerName: appointment.customer_name, serviceName: describeVisit(service?.name ?? appointment.reason, await loadStaffName(supabase, appointment.staff_id)), startAt: appointment.start_at, status: "reminder" };
     const [email, whatsApp] = await Promise.all([
       customerEmail
         ? sendAppointmentEmail({ ...details, customerEmail, businessName: business.name, endAt: appointment.end_at, timezone: business.timezone, manageUrl: getManageUrl(appointment.id, request) })

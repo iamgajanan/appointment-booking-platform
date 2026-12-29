@@ -1,3 +1,5 @@
+import { getBusinessType } from "@/lib/booking/business-type";
+import { loadActiveStaff, staffWord } from "@/lib/booking/staff";
 import { notFound } from "next/navigation";
 import { StatusPage } from "@/components/status-page";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -27,6 +29,7 @@ export default async function PublicBookingPage({
     return <StatusPage title={business.name} message="This business is not taking online bookings right now. Please contact them directly." />;
   }
 
+  const staff = await loadActiveStaff(supabase, business.id);
   const { data: services, error: servicesError } = await supabase
     .from("services")
     .select("id, name, description, duration_minutes, price")
@@ -40,6 +43,8 @@ export default async function PublicBookingPage({
     <BookingAvailabilityClient
       business={business}
       services={services ?? []}
+      staff={staff}
+      staffWord={staffWord(getBusinessType(business.category || business.name)).word}
     />
   );
 }

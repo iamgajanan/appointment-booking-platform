@@ -1,22 +1,6 @@
 import { NextResponse } from "next/server";
-import { findPeriodProblem } from "@/lib/booking/hours";
+import { parseHours } from "@/lib/booking/hours";
 import { createClient } from "@/lib/supabase/server";
-
-type HourInput = { dayOfWeek: number; startTime: string; endTime: string };
-
-const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-function isHourInput(value: unknown): value is HourInput {
-  const hour = value as HourInput | null;
-  return (
-    typeof hour === "object" &&
-    hour !== null &&
-    Number.isInteger(hour.dayOfWeek) &&
-    hour.dayOfWeek in DAY_NAMES &&
-    typeof hour.startTime === "string" &&
-    typeof hour.endTime === "string"
-  );
-}
 
 export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
@@ -41,15 +25,9 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  if (!Array.isArray(body.hours) || !body.hours.every(isHourInput)) {
-    return NextResponse.json({ error: "hours must be a list of days with start and end times" }, { status: 400 });
-  }
-
-  const hours = body.hours;
-  for (const [dayOfWeek, dayName] of DAY_NAMES.entries()) {
-    const problem = findPeriodProblem(hours.filter((hour) => hour.dayOfWeek === dayOfWeek));
-    if (problem) return NextResponse.json({ error: `${dayName}: ${problem}.` }, { status: 400 });
-  }
+  const parsed = parseHours(body.hours);
+  if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const { hours } = parsed;
 
   const { error: deleteError } = await supabase.from("business_hours").delete().eq("business_id", id);
   if (deleteError) return NextResponse.json({ error: "Unable to update business hours" }, { status: 500 });

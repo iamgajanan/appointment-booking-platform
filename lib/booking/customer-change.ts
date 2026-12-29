@@ -1,4 +1,7 @@
 import { getChangeBlock, type ChangeBlock } from "@/lib/booking/change-rules";
+import { todayIn } from "@/lib/booking/availability";
+import { findFreeStaff } from "@/lib/booking/day-slots";
+import { describeVisit, loadActiveStaff, loadStaffName } from "@/lib/booking/staff";
 import { type loadManagedAppointment, resetReminder } from "@/lib/booking/managed-appointment";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { notifyCustomer } from "@/lib/notifications/customer";
@@ -24,13 +27,23 @@ type Change = {
 type Changed = { start_at: string; end_at: string; status: string };
 
 /** Moves or cancels an appointment for its customer, under the business's rules, and tells both sides. */
-export async function changeForCustomer({ supabase, managed, newStart, via, request }: Change): Promise<{ appointment: Changed } | { error: string; status: number }> {
-  const { appointment, business, timezone, serviceName } = managed;
+export async function changeForCustomer({ supabase, managed, newStart, via, request }: Change): Promise<{ appointment: Changed; serviceName: string | null; staffName: string | null } | { error: string; status: number }> {
+  const { appointment, business, timezone } = managed;
   const block = getChangeBlock(appointment, managed.noticeHours);
   if (block) return { error: BLOCK_MESSAGES[block], status: 409 };
 
+  let staffId = appointment.staff_id as string | null;
+  const staff = newStart ? await loadActiveStaff(supabase, business.id) : [];
+  if (newStart && !staff.some((member) => member.id === staffId)) staffId = null;
+  if (newStart && !staffId && staff.length) {
+    // Booked before the business had staff, or with someone who left: it goes to whoever is free.
+    const [free] = await findFreeStaff(supabase, business.id, timezone, todayIn(timezone, newStart.getTime()), newStart, { serviceId: appointment.service_id });
+    if (!free) return { error: "That time is not available. Please choose another", status: 409 };
+    staffId = free;
+  }
+
   const changes = newStart
-    ? { start_at: newStart.toISOString(), end_at: new Date(newStart.getTime() + managed.durationMinutes * 60_000).toISOString() }
+    ? { start_at: newStart.toISOString(), end_at: new Date(newStart.getTime() + managed.durationMinutes * 60_000).toISOString(), staff_id: staffId }
     : { status: "cancelled" };
 
   // Matching the old time and status stops two tabs, or the business, changing it at the same moment.
@@ -40,11 +53,11 @@ export async function changeForCustomer({ supabase, managed, newStart, via, requ
     .eq("id", appointment.id)
     .eq("status", appointment.status)
     .eq("start_at", appointment.start_at)
-    .select("id, business_id, start_at, end_at, status")
+    .select("id, business_id, staff_id, start_at, end_at, status")
     .maybeSingle();
 
   if (error) {
-    if (error.code === "23P01" || /outside business hours|closed on this date|time is blocked|in the future|booking window|cross local/i.test(error.message)) {
+    if (error.code === "23P01" || /overlaps another|outside (business|working) hours|closed on this date|time is blocked|in the future|booking window|cross local/i.test(error.message)) {
       return { error: "That time is not available. Please choose another", status: 409 };
     }
     if (/not available|not accepting|duration does not match/i.test(error.message)) {
@@ -57,6 +70,8 @@ export async function changeForCustomer({ supabase, managed, newStart, via, requ
 
   if (newStart) await resetReminder(supabase, updated);
 
+  const staffName = updated.staff_id === appointment.staff_id ? managed.staffName : await loadStaffName(supabase, updated.staff_id);
+  const serviceName = describeVisit(managed.what, staffName);
   const change = newStart ? "rescheduled" : "cancelled";
   const [settings, { data: owner }] = await Promise.all([loadSettings(supabase, business.id), supabase.auth.admin.getUserById(business.owner_id)]);
   await Promise.all([
@@ -66,5 +81,5 @@ export async function changeForCustomer({ supabase, managed, newStart, via, requ
       customer: { name: appointment.customer_name, phone: appointment.customer_phone, email: appointment.customer_email },
     }),
   ]);
-  return { appointment: { start_at: updated.start_at, end_at: updated.end_at, status: updated.status } };
+  return { appointment: { start_at: updated.start_at, end_at: updated.end_at, status: updated.status }, serviceName, staffName };
 }

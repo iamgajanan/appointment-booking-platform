@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isUuid } from "@/lib/uuid";
 import { createClient } from "@/lib/supabase/server";
 
 const MAX_REASON_LENGTH = 120;
@@ -17,7 +18,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const body = await request.json().catch(() => null);
   const start = Date.parse(String(body?.startAt ?? ""));
   const end = Date.parse(String(body?.endAt ?? ""));
+  const staffId = String(body?.staffId ?? "") || null;
   const reason = String(body?.reason ?? "").trim() || null;
+  if (staffId && !isUuid(staffId)) return NextResponse.json({ error: "Choose whose time to block" }, { status: 400 });
   if (Number.isNaN(start) || Number.isNaN(end)) return NextResponse.json({ error: "Choose a valid start and end time" }, { status: 400 });
   if (end <= start) return NextResponse.json({ error: "The end must be after the start" }, { status: 400 });
   if (end - start > MAX_LENGTH_MS) return NextResponse.json({ error: "Block at most one day. For longer, add a holiday" }, { status: 400 });
@@ -28,17 +31,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const endAt = new Date(end).toISOString();
   const { data: block, error } = await supabase
     .from("business_time_blocks")
-    .insert({ business_id: id, start_at: startAt, end_at: endAt, reason })
-    .select("id, start_at, end_at, reason")
+    .insert({ business_id: id, start_at: startAt, end_at: endAt, reason, staff_id: staffId })
+    .select("id, staff_id, start_at, end_at, reason")
     .single();
   if (error) return NextResponse.json({ error: "Unable to block this time" }, { status: 500 });
 
   const { data: affected } = await supabase
     .from("appointments")
-    .select("id")
+    .select("id, staff_id")
     .eq("business_id", id)
     .in("status", ["pending", "confirmed"])
     .lt("start_at", endAt)
     .gt("end_at", startAt);
-  return NextResponse.json({ block, existingBookings: affected?.length ?? 0 }, { status: 201 });
+  return NextResponse.json({ block, existingBookings: affected?.filter((item) => !staffId || !item.staff_id || item.staff_id === staffId).length ?? 0 }, { status: 201 });
 }
