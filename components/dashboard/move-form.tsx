@@ -38,7 +38,7 @@ export function MoveForm({ businessId, timezone, appointment, staff, onMoved, on
   }
 
   return (
-    <form onSubmit={submit} className="mt-4 grid gap-3 rounded-2xl bg-[#f3f6f1] p-4">
+    <form onSubmit={submit} className="mt-4 grid gap-3 rounded-2xl bg-muted p-4">
       <div className="grid grid-cols-2 gap-3">
         <label className={labelClass}>New date<input type="date" required value={date} onChange={(event) => { setDate(event.target.value); reset(); }} className={inputClass} /></label>
         <label className={labelClass}>New time<input type="time" required value={time} onChange={(event) => { setTime(event.target.value); reset(); }} className={inputClass} /></label>

@@ -18,9 +18,9 @@ export default function EntryDialog({ services, onClose, ...form }: Props) {
   const [kind, setKind] = useState<"booking" | "block">("booking");
   return (
     <Modal title={kind === "booking" ? "Add booking" : "Block time"} onClose={onClose}>
-      <div role="group" aria-label="What to add" className="mb-5 grid grid-cols-2 rounded-full bg-[#eef2ec] p-1 text-sm font-semibold">
+      <div role="group" aria-label="What to add" className="mb-5 grid grid-cols-2 rounded-lg bg-muted p-1 text-sm font-semibold">
         {([["booking", "Booking"], ["block", "Block time"]] as const).map(([value, label]) => (
-          <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)} className={`rounded-full py-2.5 transition-colors ${kind === value ? "bg-white shadow-sm" : "text-[#4a5a4f]"}`}>{label}</button>
+          <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)} className={`rounded-md py-2.5 transition-colors ${kind === value ? "bg-card shadow-sm" : "text-muted-foreground"}`}>{label}</button>
         ))}
       </div>
       {kind === "booking" ? <BookingForm services={services} {...form} /> : <BlockForm {...form} />}

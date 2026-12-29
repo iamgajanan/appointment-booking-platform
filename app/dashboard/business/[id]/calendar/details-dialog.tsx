@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Modal } from "@/components/dashboard/modal";
 import { MoveForm } from "@/components/dashboard/move-form";
-import { failure, mutedText, Notice, type NoticeState, primaryButton, secondaryButton, sendJson, StatusBadge } from "@/components/dashboard/ui";
+import { dangerButton, failure, mutedText, Notice, type NoticeState, primaryButton, secondaryButton, sendJson, StatusBadge } from "@/components/dashboard/ui";
 import { describeVisit, type StaffMember } from "@/lib/booking/staff";
 import type { OwnerAppointment } from "@/lib/dashboard/appointments";
 import type { TimeBlock } from "@/lib/dashboard/calendar";
@@ -59,13 +59,13 @@ function AppointmentDetails({ appointment, now, businessId, timezone, staff, onC
       <p className="mt-3 text-sm font-semibold">{formatDateTime(appointment.start_at, timezone)} – {formatTime(appointment.end_at, timezone)}</p>
       <p className={`mt-1 text-sm ${mutedText}`}>{describeVisit(appointment.service_name, appointment.staff_name)}</p>
       <p className="mb-5 mt-3 break-all text-sm">
-        {appointment.customer_phone ? <a href={`tel:${appointment.customer_phone}`} className="font-semibold !text-[#315c39] !underline">{appointment.customer_phone}</a> : "No phone number"}
+        {appointment.customer_phone ? <a href={`tel:${appointment.customer_phone}`} className="font-medium text-primary underline underline-offset-3">{appointment.customer_phone}</a> : "No phone number"}
         {appointment.customer_email && <><br />{appointment.customer_email}</>}
       </p>
       {appointment.source === "whatsapp" && (
-        <p className={`-mt-2 mb-5 rounded-2xl bg-[#eef8ea] px-4 py-3 text-sm ${mutedText}`}>
+        <p className={`-mt-2 mb-5 rounded-2xl bg-accent px-4 py-3 text-sm ${mutedText}`}>
           Booked on WhatsApp. We can&apos;t tell them about changes you make here, so{" "}
-          <a href={`https://wa.me/${appointment.customer_phone?.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer" className="font-semibold !text-[#315c39] !underline">message them on WhatsApp</a>.
+          <a href={`https://wa.me/${appointment.customer_phone?.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-3">message them on WhatsApp</a>.
         </p>
       )}
       <Notice notice={notice} />
@@ -73,11 +73,11 @@ function AppointmentDetails({ appointment, now, businessId, timezone, staff, onC
         <div className="flex flex-wrap gap-2">
           {Date.parse(appointment.start_at) <= now && <button type="button" disabled={saving} onClick={() => setStatus("completed", `${appointment.customer_name}'s appointment is completed.`)} className={primaryButton}>Mark completed</button>}
           <button type="button" disabled={saving} onClick={() => setStep("move")} className={secondaryButton}>Move</button>
-          <button type="button" disabled={saving} onClick={() => setStep("cancel")} className={`${secondaryButton} !text-[#9b3232]`}>Cancel appointment</button>
+          <button type="button" disabled={saving} onClick={() => setStep("cancel")} className={dangerButton}>Cancel appointment</button>
         </div>
       )}
       {step === "cancel" && (
-        <div className="rounded-2xl bg-[#fff0f0] p-4">
+        <div className="rounded-2xl bg-destructive/8 p-4">
           <p className="mb-3 text-sm">Cancel this appointment? The time becomes free for others.</p>
           <div className="flex flex-wrap gap-2"><button type="button" disabled={saving} onClick={() => setStatus("cancelled", `${appointment.customer_name}'s appointment is cancelled.`)} className={primaryButton}>Yes, cancel it</button><button type="button" onClick={() => setStep("view")} className={secondaryButton}>Keep it</button></div>
         </div>

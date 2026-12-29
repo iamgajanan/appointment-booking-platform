@@ -18,7 +18,7 @@ export default async function CustomerHistoryPage({ params, searchParams }: { pa
 
   return (
     <>
-      <Link href={`/dashboard/business/${id}/customers`} className="mb-4 inline-block text-sm font-semibold !text-[#315c39] !underline">← All customers</Link>
+      <Link href={`/dashboard/business/${id}/customers`} className="mb-4 inline-block text-sm font-medium text-primary underline underline-offset-3">← All customers</Link>
       <PageHeader title={appointments[0]?.customer_name ?? name ?? "Customer"} description={`${appointments.length} ${appointments.length === 1 ? "booking" : "bookings"}`} />
       {appointments.length === 0 ? <EmptyState title="No bookings found">This customer has no bookings with you.</EmptyState> : (
         <ul className="grid gap-3">

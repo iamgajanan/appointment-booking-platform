@@ -1,9 +1,10 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import { type FormEvent, useState } from "react";
 import { createDays, type Day, type DbHour, HoursEditor, toHours } from "@/components/dashboard/hours-editor";
 import { Modal } from "@/components/dashboard/modal";
-import { cardClass, EmptyState, failure, inputClass, labelClass, mutedText, Notice, type NoticeState, PageHeader, primaryButton, secondaryButton, sendJson } from "@/components/dashboard/ui";
+import { cardClass, dangerButton, EmptyState, failure, inputClass, labelClass, mutedText, Notice, type NoticeState, PageHeader, primaryButton, secondaryButton, sendJson } from "@/components/dashboard/ui";
 import { MAX_STAFF_NAME_LENGTH, type StaffHour, type StaffMember } from "@/lib/booking/staff";
 
 type Member = StaffMember & { is_active: boolean };
@@ -96,13 +97,13 @@ export default function TeamClient({ businessId, word, example, initialStaff, in
         <div className="grid gap-4 md:grid-cols-2">
           {staff.map((member) => (
             <article key={member.id} className={`${cardClass} flex flex-col`}>
-              <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{member.name}</h2>{!member.is_active && <span className="rounded-full bg-[#fff3d9] px-3 py-1 text-xs font-bold text-[#6f4b0c]">Hidden</span>}</div>
+              <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-semibold">{member.name}</h2>{!member.is_active && <Badge variant="warning">Hidden</Badge>}</div>
               {member.role && <p className="mt-1 text-sm font-semibold">{member.role}</p>}
               <p className={`mt-1 text-sm ${mutedText}`}>{describeDays(member.id)}</p>
               <div className="mt-auto flex flex-wrap gap-2 pt-4">
                 <button type="button" disabled={saving} onClick={() => edit(member)} className={secondaryButton}>Edit</button>
                 <button type="button" disabled={saving} onClick={() => setActive(member, !member.is_active)} className={secondaryButton}>{member.is_active ? "Hide" : "Show"}</button>
-                <button type="button" disabled={saving} onClick={() => remove(member)} className={`${secondaryButton} !text-[#9b3232]`}>Delete</button>
+                <button type="button" disabled={saving} onClick={() => remove(member)} className={dangerButton}>Delete</button>
               </div>
             </article>
           ))}
@@ -115,9 +116,9 @@ export default function TeamClient({ businessId, word, example, initialStaff, in
             <label className={labelClass}>Name<input required maxLength={MAX_STAFF_NAME_LENGTH} autoComplete="off" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder={example} className={inputClass} /></label>
             <label className={labelClass}>Role (optional, customers see it)<input maxLength={MAX_STAFF_NAME_LENGTH} autoComplete="off" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })} className={inputClass} /></label>
             <fieldset className="grid gap-2 text-sm">
-              <legend className="mb-2 text-xs font-bold text-[#4a5a4f]">Working hours</legend>
-              <label className="flex items-center gap-3 py-1"><input type="radio" name="hours" checked={!form.ownHours} onChange={() => setForm({ ...form, ownHours: false })} className="h-5 w-5 accent-[#315c39]" /> All opening hours</label>
-              <label className="flex items-center gap-3 py-1"><input type="radio" name="hours" checked={form.ownHours} onChange={() => setForm({ ...form, ownHours: true })} className="h-5 w-5 accent-[#315c39]" /> Own days and hours</label>
+              <legend className="mb-2 text-xs font-bold text-muted-foreground">Working hours</legend>
+              <label className="flex items-center gap-3 py-1"><input type="radio" name="hours" checked={!form.ownHours} onChange={() => setForm({ ...form, ownHours: false })} className="h-5 w-5 accent-primary" /> All opening hours</label>
+              <label className="flex items-center gap-3 py-1"><input type="radio" name="hours" checked={form.ownHours} onChange={() => setForm({ ...form, ownHours: true })} className="h-5 w-5 accent-primary" /> Own days and hours</label>
             </fieldset>
             {form.ownHours && (
               <>

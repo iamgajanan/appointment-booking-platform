@@ -7,7 +7,7 @@ export type DbHour = { day_of_week: number; start_time: string; end_time: string
 export type Day = { dayOfWeek: number; name: string; periods: Period[] };
 
 // The clock icon would hide AM/PM on a narrow phone, where tapping the field opens the picker anyway.
-const timeClass = "min-w-0 rounded-lg border border-[#d5dfd0] bg-white px-2 py-2.5 text-base max-sm:[&::-webkit-calendar-picker-indicator]:hidden sm:text-sm";
+const timeClass = "min-w-0 rounded-lg border border-border bg-card px-2 py-2.5 text-base max-sm:[&::-webkit-calendar-picker-indicator]:hidden sm:text-sm";
 
 /** Monday first, as people plan a week. */
 export function createDays(hours: DbHour[]): Day[] {
@@ -35,10 +35,10 @@ export function HoursEditor({ days, onChange, columns = "md:grid-cols-2" }: { da
   return (
     <div className={`grid gap-3 ${columns}`}>
       {days.map((day) => (
-        <div key={day.dayOfWeek} className="rounded-2xl border border-[#e2e9df] bg-[#fbfcfa] p-4">
+        <div key={day.dayOfWeek} className="rounded-2xl border border-border bg-card p-4">
           <div className="flex items-center justify-between gap-3">
             <div><h3 className="font-semibold">{day.name}</h3>{day.periods.length === 0 && <p className={`text-xs ${mutedText}`}>Closed</p>}</div>
-            <button type="button" onClick={() => setPeriods(day.dayOfWeek, (periods) => (periods.length ? addBreak(periods) : [{ startTime: "10:00", endTime: "18:00" }]))} className="rounded-full border border-[#d5dfd0] bg-white px-3 py-2.5 text-xs font-bold text-[#315c39]">{day.periods.length ? "+ Add break" : "+ Open this day"}</button>
+            <button type="button" onClick={() => setPeriods(day.dayOfWeek, (periods) => (periods.length ? addBreak(periods) : [{ startTime: "10:00", endTime: "18:00" }]))} className="min-h-10 rounded-lg border border-input bg-card px-3 text-sm font-medium">{day.periods.length ? "+ Add break" : "+ Open this day"}</button>
           </div>
           {day.periods.length > 0 && (
             <div className="mt-3 space-y-2">
@@ -47,7 +47,7 @@ export function HoursEditor({ days, onChange, columns = "md:grid-cols-2" }: { da
                   <input type="time" aria-label={`${day.name} period ${index + 1} opens`} value={period.startTime} onChange={(event) => setTime(day.dayOfWeek, index, "startTime", event.target.value)} className={timeClass} />
                   <span aria-hidden className={`text-xs ${mutedText}`}>to</span>
                   <input type="time" aria-label={`${day.name} period ${index + 1} closes`} value={period.endTime} onChange={(event) => setTime(day.dayOfWeek, index, "endTime", event.target.value)} className={timeClass} />
-                  <button type="button" onClick={() => setPeriods(day.dayOfWeek, (periods) => periods.filter((_, position) => position !== index))} aria-label={`Remove ${day.name} period ${index + 1}`} className="grid h-10 w-10 place-items-center rounded-lg text-[#9b3232] hover:bg-[#fff0f0]">×</button>
+                  <button type="button" onClick={() => setPeriods(day.dayOfWeek, (periods) => periods.filter((_, position) => position !== index))} aria-label={`Remove ${day.name} period ${index + 1}`} className="grid h-10 w-10 place-items-center rounded-lg text-destructive hover:bg-destructive/8">×</button>
                 </div>
               ))}
             </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandMark } from "@/components/brand";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -7,6 +8,8 @@ import { CategoryField } from "@/components/category-field";
 import { describeCategory } from "@/lib/booking/business-type";
 import { createClient } from "@/lib/supabase/client";
 import { type Plan, PLAN_KEYS, PLANS } from "@/lib/plans";
+import { inputClass, labelClass, primaryButton, secondaryButton } from "@/components/dashboard/ui";
+import { Badge } from "@/components/ui/badge";
 import { NewClients, type NewClient } from "./new-clients";
 import { BotKey, BusinessPlan } from "./plan-settings";
 
@@ -29,9 +32,6 @@ const FIELDS = [
   ["ownerName", "Owner's name", "text", true],
   ["ownerEmail", "Owner's email", "email", true],
 ] as const;
-const inputClass = "w-full rounded-xl border border-[#dfe7db] bg-[#fbfcfa] px-4 py-3 text-base font-normal text-[#17221d]";
-const buttonClass = "rounded-full border border-[#dce5d8] bg-white px-4 py-3 text-center text-sm font-semibold text-[#17221d] hover:bg-[#f3f8f0] disabled:opacity-60";
-const darkButtonClass = "rounded-full bg-[#17221d] px-5 py-3 text-sm font-semibold text-white hover:bg-[#2b4035] disabled:opacity-60";
 
 async function send(url: string, method: string, body?: object) {
   const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
@@ -119,16 +119,16 @@ export default function AdminClient({ email, businesses, newClients, ownsBusines
   }
 
   return (
-    <main className="min-h-screen bg-[#f7f8f5] text-[#18221d]">
-      <header className="border-b border-[#e5e9e2] bg-white">
+    <main className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-card">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5 lg:px-10">
           <span className="flex items-center gap-2 text-lg font-bold tracking-[-0.7px]">
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#d6edcf] text-[#456c4b]">✳</span> appointly admin
+            <BrandMark /> appointly admin
           </span>
           <div className="flex items-center gap-4 text-sm">
-            <span className="hidden text-[#66736a] sm:inline">{email}</span>
-            {ownsBusiness && <Link href="/dashboard" className={buttonClass}>My dashboard</Link>}
-            <button type="button" onClick={signOut} className={buttonClass}>Sign out</button>
+            <span className="hidden text-muted-foreground sm:inline">{email}</span>
+            {ownsBusiness && <Link href="/dashboard" className={secondaryButton}>My dashboard</Link>}
+            <button type="button" onClick={signOut} className={secondaryButton}>Sign out</button>
           </div>
         </div>
       </header>
@@ -136,42 +136,42 @@ export default function AdminClient({ email, businesses, newClients, ownsBusines
       <section className="mx-auto max-w-7xl px-6 py-10 lg:px-10">
         <div className="mb-8 flex flex-col justify-between gap-5 md:flex-row md:items-end">
           <div>
-            <h1 className="text-4xl font-semibold tracking-[-1.8px]">Businesses</h1>
-            <p className="mt-3 text-sm text-[#66736a]">{businesses.length} total, {businesses.filter((business) => !business.isActive).length} paused</p>
+            <h1 className="text-4xl font-bold tracking-[-0.02em]">Businesses</h1>
+            <p className="mt-3 text-sm text-muted-foreground">{businesses.length} total, {businesses.filter((business) => !business.isActive).length} paused</p>
           </div>
-          <button type="button" onClick={() => (showForm ? setShowForm(false) : openForm(null))} className={darkButtonClass}>{showForm ? "Close form" : "+ Add business"}</button>
+          <button type="button" onClick={() => (showForm ? setShowForm(false) : openForm(null))} className={primaryButton}>{showForm ? "Close form" : "+ Add business"}</button>
         </div>
 
         {notice && (
-          <p role={notice.failed ? "alert" : "status"} className={`mb-6 rounded-2xl border px-5 py-4 text-sm ${notice.failed ? "border-[#f1c8c8] bg-[#fff0f0] text-[#a53d3d]" : "border-[#cfe1c9] bg-[#edf6e9] text-[#315c39]"}`}>{notice.text}</p>
+          <p role={notice.failed ? "alert" : "status"} className={`mb-6 rounded-2xl border px-5 py-4 text-sm ${notice.failed ? "border-destructive/30 bg-destructive/8 text-destructive" : "border-border bg-accent text-primary"}`}>{notice.text}</p>
         )}
 
         {showForm && (
-          <form key={activating?.id ?? "new"} ref={formRef} onSubmit={addBusiness} className="mb-8 rounded-3xl border border-[#e2e9df] bg-white p-6">
+          <form key={activating?.id ?? "new"} ref={formRef} onSubmit={addBusiness} className="mb-8 rounded-xl border border-border bg-card p-6">
             <h2 className="text-xl font-semibold">{activating ? `Activate ${activating.businessName}` : "Add a business"}</h2>
-            <p className="mt-2 text-sm text-[#66736a]">{activating ? "Check the details. The owner then gets an email with a link to choose their password and sign in." : "The owner gets an email with a link to choose their password."}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{activating ? "Check the details. The owner then gets an email with a link to choose their password and sign in." : "The owner gets an email with a link to choose their password."}</p>
             <div className="mt-5 grid gap-5 md:grid-cols-2">
               {FIELDS.map(([field, label, type, required]) => (
-                <label key={field} className="grid gap-2 text-xs font-bold text-[#536358]">
+                <label key={field} className={labelClass}>
                   {label}{required ? "" : " (optional)"}
                   <input type={type} required={required} value={form[field]} onChange={(event) => setForm({ ...form, [field]: event.target.value })} className={inputClass} />
                 </label>
               ))}
-              <CategoryField value={form.category} onChange={(category) => setForm({ ...form, category })} labelClass="grid gap-2 text-xs font-bold text-[#536358]" inputClass={inputClass} />
-              <label className="grid content-start gap-2 text-xs font-bold text-[#536358]">
+              <CategoryField value={form.category} onChange={(category) => setForm({ ...form, category })} labelClass={labelClass} inputClass={inputClass} />
+              <label className={labelClass}>
                 Plan
                 <select value={form.plan} onChange={(event) => setForm({ ...form, plan: event.target.value })} className={inputClass}>
                   {PLAN_KEYS.map((plan) => <option key={plan} value={plan}>{PLANS[plan].name}</option>)}
                 </select>
               </label>
-              <label className="grid gap-2 text-xs font-bold text-[#536358]">
+              <label className={labelClass}>
                 Timezone
                 <select value={form.timezone} onChange={(event) => setForm({ ...form, timezone: event.target.value })} className={inputClass}>
                   <option>Asia/Kolkata</option><option>Asia/Dubai</option><option>Europe/London</option><option>America/New_York</option>
                 </select>
               </label>
             </div>
-            <button type="submit" disabled={saving} className={`mt-6 ${darkButtonClass}`}>{saving ? "Saving…" : activating ? "Activate and send login link" : "Add and send invitation"}</button>
+            <button type="submit" disabled={saving} className={`mt-6 ${primaryButton}`}>{saving ? "Saving…" : activating ? "Activate and send login link" : "Add and send invitation"}</button>
           </form>
         )}
 
@@ -179,23 +179,23 @@ export default function AdminClient({ email, businesses, newClients, ownsBusines
 
         {newClients.length > 0 && <h2 className="mb-5 text-2xl font-semibold tracking-[-0.7px]">All businesses</h2>}
         {businesses.length === 0 ? (
-          <p className="rounded-3xl border border-dashed border-[#ccd9c8] bg-white px-6 py-16 text-center">No businesses yet. Add your first one.</p>
+          <p className="rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">No businesses yet. Add your first one.</p>
         ) : (
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {businesses.map((business) => (
-              <article key={business.id} className="flex flex-col rounded-3xl border border-[#e2e9df] bg-white p-6">
+              <article key={business.id} className="flex flex-col rounded-xl border border-border bg-card p-6">
                 <div className="flex items-start justify-between gap-3">
                   <h2 className="text-xl font-semibold">{business.name}</h2>
-                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${business.isActive ? "bg-[#edf6e9] text-[#315c39]" : "bg-[#fff3d9] text-[#7a5410]"}`}>{business.isActive ? "Active" : "Paused"}</span>
+                  <Badge variant={business.isActive ? "success" : "warning"}>{business.isActive ? "Active" : "Paused"}</Badge>
                 </div>
-                <p className="mt-1 text-sm text-[#66736a]">{describeCategory(business.category)}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{describeCategory(business.category)}</p>
                 <p className="mt-4 text-sm">{business.ownerEmail}</p>
-                <p className="mb-6 text-xs text-[#66736a]">{business.ownerHasSignedIn ? "Owner has signed in" : "Owner has not signed in yet"} · {PLANS[business.plan].name} plan</p>
+                <p className="mb-6 text-xs text-muted-foreground">{business.ownerHasSignedIn ? "Owner has signed in" : "Owner has not signed in yet"} · {PLANS[business.plan].name} plan</p>
                 <div className="mt-auto grid gap-2">
-                  <Link href={`/book/${business.slug}`} target="_blank" className={buttonClass}>Booking page ↗</Link>
-                  <button type="button" disabled={saving} onClick={() => sendLink(business)} className={buttonClass}>Send login link</button>
-                  <button type="button" disabled={saving} onClick={() => setPlanFor(business)} className={buttonClass}>Change plan</button>
-                  <button type="button" disabled={saving} onClick={() => setActive(business, !business.isActive)} className={buttonClass}>{business.isActive ? "Pause bookings" : "Resume bookings"}</button>
+                  <Link href={`/book/${business.slug}`} target="_blank" className={secondaryButton}>Booking page ↗</Link>
+                  <button type="button" disabled={saving} onClick={() => sendLink(business)} className={secondaryButton}>Send login link</button>
+                  <button type="button" disabled={saving} onClick={() => setPlanFor(business)} className={secondaryButton}>Change plan</button>
+                  <button type="button" disabled={saving} onClick={() => setActive(business, !business.isActive)} className={secondaryButton}>{business.isActive ? "Pause bookings" : "Resume bookings"}</button>
                 </div>
               </article>
             ))}

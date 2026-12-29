@@ -1,5 +1,7 @@
 "use client";
 
+import { BrandMark } from "@/components/brand";
+import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -26,14 +28,14 @@ export default function LoginPage() {
 
   return (
     <main className="auth-shell"><div className="auth-card">
-      <Link href="/" className="brand"><span className="brand-mark">✳</span> appointly</Link>
+      <Link href="/" className="flex w-fit items-center gap-2.5 font-heading text-2xl font-bold tracking-[-0.02em]"><BrandMark /> appointly</Link>
       <div className="auth-heading"><h1>Welcome back</h1><p>Sign in to manage your appointments and businesses.</p></div>
       <form className="auth-form" onSubmit={handleSubmit}>
         <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" required /></label>
         <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="••••••••" required /></label>
         <div className="auth-row"><label className="check"><input type="checkbox" /> Remember me</label><Link href="/forgot-password">Forgot password?</Link></div>
         {error && <p className="auth-error" role="alert">{error}</p>}
-        <button className="button button-dark" type="submit" disabled={loading}>{loading ? <><span aria-hidden className="spinner" /> Signing in…</> : "Log in ↗"}</button>
+        <Button size="lg" type="submit" disabled={loading}>{loading ? <><span aria-hidden className="spinner" /> Signing in…</> : "Log in"}</Button>
       </form>
       <p className="auth-bottom">New to appointly? <Link href="/signup">Get started</Link></p>
       <Link href="/" className="back-link">← Back to website</Link>

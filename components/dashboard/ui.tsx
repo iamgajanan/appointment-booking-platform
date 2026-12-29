@@ -1,9 +1,18 @@
-export const inputClass = "w-full rounded-xl border border-[#d5dfd0] bg-white px-4 py-3 text-base font-normal text-[#17221d] outline-none focus:border-[#5d8a60] focus:ring-2 focus:ring-[#dcebdc] sm:text-sm";
-export const labelClass = "grid gap-2 text-xs font-bold text-[#4a5a4f]";
-export const cardClass = "rounded-3xl border border-[#e2e9df] bg-white p-5 sm:p-6";
-export const primaryButton = "rounded-full bg-[#17221d] px-5 py-3 text-center text-sm font-semibold text-white hover:bg-[#2b4035] disabled:opacity-50";
-export const secondaryButton = "rounded-full border border-[#d5dfd0] bg-white px-5 py-3 text-center text-sm font-semibold text-[#17221d] hover:bg-[#f3f8f0] disabled:opacity-50";
-export const mutedText = "text-[#5f6d63]";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+export const inputClass = "min-h-11 w-full rounded-lg border border-input bg-card px-3.5 py-2 text-base font-normal text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:ring-3 focus:ring-ring/18 sm:text-sm";
+export const labelClass = "grid content-start gap-1.5 text-sm font-medium text-foreground";
+export const cardClass = "rounded-xl border border-border bg-card p-5 sm:p-6";
+export const primaryButton = buttonVariants();
+export const secondaryButton = buttonVariants({ variant: "outline" });
+export const dangerButton = buttonVariants({ variant: "destructive" });
+export const smallButton = buttonVariants({ variant: "outline", size: "sm" });
+export const smallDangerButton = buttonVariants({ variant: "destructive", size: "sm" });
+export const mutedText = "text-muted-foreground";
+/** One choice in a row of filters. */
+export const chipClass = (active: boolean) => cn("inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors", active ? "border-foreground bg-foreground text-white" : "border-border bg-card text-muted-foreground hover:border-input hover:text-foreground");
 
 export type NoticeState = { text: string; failed: boolean } | null;
 
@@ -11,10 +20,10 @@ export function PageHeader({ title, description, children }: { title: string; de
   return (
     <div className="mb-6 flex flex-col justify-between gap-4 sm:mb-8 md:flex-row md:items-end">
       <div>
-        <h1 className="text-3xl font-semibold tracking-[-1px] text-[#17221d]">{title}</h1>
-        <p className={`mt-2 text-sm ${mutedText}`}>{description}</p>
+        <h1 className="text-3xl font-bold tracking-[-0.02em] sm:text-4xl text-foreground">{title}</h1>
+        <p className={`mt-1.5 text-sm ${mutedText}`}>{description}</p>
       </div>
-      {children}
+      {children && <div className="flex flex-wrap gap-2 max-md:*:flex-1">{children}</div>}
     </div>
   );
 }
@@ -22,26 +31,23 @@ export function PageHeader({ title, description, children }: { title: string; de
 export function Notice({ notice }: { notice: NoticeState }) {
   if (!notice) return null;
   return (
-    <p role={notice.failed ? "alert" : "status"} className={`mb-5 rounded-2xl border px-5 py-4 text-sm ${notice.failed ? "border-[#f1c8c8] bg-[#fff0f0] text-[#9b3232]" : "border-[#cfe3c9] bg-[#eef8ea] text-[#315c39]"}`}>
+    <p role={notice.failed ? "alert" : "status"} className={`mb-5 rounded-lg border px-4 py-3 text-sm ${notice.failed ? "border-destructive/30 bg-destructive/8 text-destructive" : "border-border bg-accent text-primary"}`}>
       {notice.text}
     </p>
   );
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  cancelled: "bg-[#fff0f0] text-[#9b3232]",
-  completed: "bg-[#e8f1e4] text-[#315c39]",
-};
+const STATUS_VARIANTS: Record<string, "destructive" | "success"> = { cancelled: "destructive", completed: "success" };
 
 export function StatusBadge({ status }: { status: string }) {
-  return <span className={`w-fit rounded-full px-3 py-1 text-xs font-bold capitalize ${STATUS_COLORS[status] ?? "bg-[#eaf2fb] text-[#2f5a85]"}`}>{status}</span>;
+  return <Badge variant={STATUS_VARIANTS[status] ?? "info"} className="capitalize">{status}</Badge>;
 }
 
 export function EmptyState({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-3xl border border-dashed border-[#c3d1be] bg-white px-6 py-12 text-center">
+    <div className="rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center">
       <h2 className="text-lg font-semibold">{title}</h2>
-      <p className={`mt-2 text-sm ${mutedText}`}>{children}</p>
+      <p className={`mt-1.5 text-sm ${mutedText}`}>{children}</p>
     </div>
   );
 }

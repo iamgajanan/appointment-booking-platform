@@ -40,7 +40,7 @@ export default function BookingRules({ businessId, initialSettings }: { business
 
   return (
     <section aria-labelledby="booking-rules" className={cardClass}>
-      <h2 id="booking-rules" className="text-lg font-semibold">Booking rules</h2>
+      <h2 id="booking-rules" className="text-xl font-semibold">Booking rules</h2>
       <p className={`mb-5 mt-1 text-sm ${mutedText}`}>These apply to every service.</p>
       <form onSubmit={save}>
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">

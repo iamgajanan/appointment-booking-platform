@@ -1,8 +1,9 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import { type FormEvent, useState } from "react";
 import { Modal } from "@/components/dashboard/modal";
-import { cardClass, EmptyState, failure, inputClass, labelClass, mutedText, Notice, type NoticeState, PageHeader, primaryButton, secondaryButton, sendJson } from "@/components/dashboard/ui";
+import { cardClass, dangerButton, EmptyState, failure, inputClass, labelClass, mutedText, Notice, type NoticeState, PageHeader, primaryButton, secondaryButton, sendJson } from "@/components/dashboard/ui";
 import { type BusinessType, COMMON_SERVICES } from "@/lib/booking/business-type";
 
 type Service = { id: string; name: string; description: string | null; duration_minutes: number; price: number; is_active: boolean };
@@ -97,7 +98,7 @@ export default function ServicesClient({ businessId, type, initialServices }: { 
       <Notice notice={notice} />
       {showCommon && (
         <Modal title={`Common services: ${type}`} onClose={() => setShowCommon(false)}>
-          <ul className="grid gap-2 text-sm">{COMMON_SERVICES[type].map((item) => <li key={item.name} className="flex justify-between gap-3 rounded-xl bg-[#f3f8f0] px-4 py-3"><span className="font-semibold">{item.name}</span><span>{item.durationMinutes} min</span></li>)}</ul>
+          <ul className="grid gap-2 text-sm">{COMMON_SERVICES[type].map((item) => <li key={item.name} className="flex justify-between gap-3 rounded-xl bg-muted px-4 py-3"><span className="font-semibold">{item.name}</span><span>{item.durationMinutes} min</span></li>)}</ul>
           <p className={`mt-4 text-sm ${mutedText}`}>They are added without a price. Hiding your other services keeps them, so you can show them again.</p>
           <div className="mt-5 grid gap-2">
             {services.some((service) => service.is_active) && <button type="button" onClick={() => addCommon(true)} className={primaryButton}>Add these and hide my others</button>}
@@ -108,7 +109,7 @@ export default function ServicesClient({ businessId, type, initialServices }: { 
 
       {form && (
         <form onSubmit={save} className={`${cardClass} mb-6`}>
-          <h2 className="text-lg font-semibold">{form.id ? "Edit service" : "New service"}</h2>
+          <h2 className="text-xl font-semibold">{form.id ? "Edit service" : "New service"}</h2>
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <label className={labelClass}>Service name<input required maxLength={120} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Dental consultation" className={inputClass} /></label>
             <div className="grid grid-cols-2 gap-4">
@@ -125,13 +126,13 @@ export default function ServicesClient({ businessId, type, initialServices }: { 
         <div className="grid gap-4 md:grid-cols-2">
           {services.map((service) => (
             <article key={service.id} className={`${cardClass} flex flex-col`}>
-              <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{service.name}</h2>{!service.is_active && <span className="rounded-full bg-[#fff3d9] px-3 py-1 text-xs font-bold text-[#6f4b0c]">Hidden</span>}</div>
+              <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-semibold">{service.name}</h2>{!service.is_active && <Badge variant="warning">Hidden</Badge>}</div>
               <p className="mt-1 text-sm font-semibold">{service.duration_minutes} min · {Number(service.price) > 0 ? `₹${Number(service.price).toLocaleString("en-IN")}` : "No price"}</p>
               {service.description && <p className={`mt-2 text-sm ${mutedText}`}>{service.description}</p>}
               <div className="mt-auto flex flex-wrap gap-2 pt-4">
                 <button type="button" disabled={saving} onClick={() => setForm({ id: service.id, name: service.name, description: service.description ?? "", durationMinutes: service.duration_minutes, price: String(service.price) })} className={secondaryButton}>Edit</button>
                 <button type="button" disabled={saving} onClick={() => setActive(service, !service.is_active)} className={secondaryButton}>{service.is_active ? "Hide" : "Show"}</button>
-                <button type="button" disabled={saving} onClick={() => remove(service)} className={`${secondaryButton} !text-[#9b3232]`}>Delete</button>
+                <button type="button" disabled={saving} onClick={() => remove(service)} className={dangerButton}>Delete</button>
               </div>
             </article>
           ))}

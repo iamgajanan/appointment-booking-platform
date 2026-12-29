@@ -30,14 +30,14 @@ export default function CustomersClient({ business, customers }: Props) {
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {visible.map((customer) => (
             <article key={`${customer.email}-${customer.phone}-${customer.name}`} className={`${cardClass} flex flex-col`}>
-              <h2 className="text-lg font-semibold">{customer.name}</h2>
+              <h2 className="text-xl font-semibold">{customer.name}</h2>
               <p className={`mt-1 break-all text-sm ${mutedText}`}>
-                {customer.phone ? <a href={`tel:${customer.phone}`} className="font-semibold !text-[#315c39] !underline">{customer.phone}</a> : "No phone number"}
+                {customer.phone ? <a href={`tel:${customer.phone}`} className="font-medium text-primary underline underline-offset-3">{customer.phone}</a> : "No phone number"}
                 {customer.email && <><br />{customer.email}</>}
               </p>
               <p className="mt-3 text-sm">{customer.total} {customer.total === 1 ? "booking" : "bookings"}, {customer.completed} completed, {customer.cancelled} cancelled</p>
               <p className={`mb-4 mt-1 text-sm ${mutedText}`}>{customer.services.join(", ")} · latest {formatDate(customer.latest, business.timezone)}</p>
-              <Link href={historyUrl(customer)} className="mt-auto text-sm font-semibold !text-[#315c39] !underline">View history</Link>
+              <Link href={historyUrl(customer)} className="mt-auto text-sm font-medium text-primary underline underline-offset-3">View history</Link>
             </article>
           ))}
         </div>

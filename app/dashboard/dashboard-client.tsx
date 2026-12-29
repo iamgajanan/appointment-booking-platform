@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandMark } from "@/components/brand";
 import { useRouter } from "next/navigation";
 import { EmptyState, mutedText, secondaryButton } from "@/components/dashboard/ui";
 import { CONTACT_EMAIL } from "@/lib/site";
@@ -16,10 +17,10 @@ export default function DashboardClient({ email }: { email: string }) {
   }
 
   return (
-    <main className="min-h-screen bg-[#f7f8f5] text-[#18221d]">
-      <header className="border-b border-[#e2e9df] bg-white">
+    <main className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-card">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4 lg:px-10">
-          <span className="flex items-center gap-2 text-lg font-bold tracking-[-0.7px]"><span className="grid h-8 w-8 place-items-center rounded-lg bg-[#d6edcf] text-[#315c39]">✳</span> appointly</span>
+          <span className="flex items-center gap-2 text-lg font-bold tracking-[-0.7px]"><BrandMark /> appointly</span>
           <div className="flex items-center gap-3">
             <span className={`hidden text-sm sm:inline ${mutedText}`}>{email}</span>
             <button type="button" onClick={signOut} className={secondaryButton}>Sign out</button>

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { MoveForm } from "@/components/dashboard/move-form";
-import { cardClass, EmptyState, failure, inputClass, mutedText, Notice, type NoticeState, PageHeader, sendJson, StatusBadge } from "@/components/dashboard/ui";
+import { cardClass, chipClass, EmptyState, failure, inputClass, mutedText, Notice, type NoticeState, PageHeader, sendJson, smallButton, smallDangerButton, StatusBadge } from "@/components/dashboard/ui";
 import { describeVisit, type StaffMember } from "@/lib/booking/staff";
 import type { OwnerAppointment } from "@/lib/dashboard/appointments";
 import { formatDateTime, formatTime } from "@/lib/format";
@@ -10,8 +10,6 @@ import { formatDateTime, formatTime } from "@/lib/format";
 const FILTERS = { upcoming: "Upcoming", past: "Past, not closed", completed: "Completed", cancelled: "Cancelled", all: "All" };
 type Filter = keyof typeof FILTERS;
 type Props = { business: { id: string; timezone: string }; staff: StaffMember[]; initialAppointments: OwnerAppointment[]; initialFilter: Filter; now: number };
-
-const smallButton = "rounded-full border border-[#d5dfd0] bg-white px-4 py-2.5 text-xs font-semibold text-[#17221d] hover:bg-[#f3f8f0] disabled:opacity-50";
 
 function matches(appointment: OwnerAppointment, filter: Filter, now: number) {
   const open = appointment.status !== "cancelled" && appointment.status !== "completed";
@@ -70,7 +68,7 @@ export default function AppointmentsClient({ business, staff, initialAppointment
       <input type="search" aria-label="Search appointments" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={staff.length ? "Search name, phone, service or team member" : "Search name, phone, email or service"} className={inputClass} />
       <div className="my-5 flex gap-2 overflow-x-auto pb-1">
         {(Object.keys(FILTERS) as Filter[]).map((key) => (
-          <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={`shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold ${filter === key ? "bg-[#17221d] text-white" : "border border-[#d5dfd0] bg-white text-[#4a5a4f]"}`}>{FILTERS[key]}</button>
+          <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={chipClass(filter === key)}>{FILTERS[key]}</button>
         ))}
       </div>
 
@@ -82,17 +80,17 @@ export default function AppointmentsClient({ business, staff, initialAppointment
             const saving = savingId === item.id;
             return (
               <article key={item.id} className={`${cardClass} flex flex-col`}>
-                <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{item.customer_name}</h2><StatusBadge status={item.status} /></div>
+                <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-semibold">{item.customer_name}</h2><StatusBadge status={item.status} /></div>
                 <p className="mt-2 text-sm font-semibold">{formatDateTime(item.start_at, business.timezone)} – {formatTime(item.end_at, business.timezone)}</p>
                 <p className={`mt-1 text-sm ${mutedText}`}>{describeVisit(item.service_name, item.staff_name)}{item.source === "whatsapp" && " · booked on WhatsApp"}</p>
                 <p className={`mb-4 mt-3 break-all text-sm ${mutedText}`}>
-                  {item.customer_phone ? <a href={`tel:${item.customer_phone}`} className="font-semibold !text-[#315c39] !underline">{item.customer_phone}</a> : "No phone number"}
+                  {item.customer_phone ? <a href={`tel:${item.customer_phone}`} className="font-medium text-primary underline underline-offset-3">{item.customer_phone}</a> : "No phone number"}
                   {item.customer_email && <> · {item.customer_email}</>}
                 </p>
                 <div className="mt-auto flex flex-wrap gap-2">
                   {open && started && <button type="button" disabled={saving} onClick={() => update(item, { status: "completed" }, `${item.customer_name}'s appointment is completed.`)} className={smallButton}>Mark completed</button>}
                   {open && <button type="button" disabled={saving} onClick={() => setMovingId(item.id)} className={smallButton}>Reschedule</button>}
-                  {open && <button type="button" disabled={saving} onClick={() => cancel(item)} className={`${smallButton} !text-[#9b3232]`}>Cancel</button>}
+                  {open && <button type="button" disabled={saving} onClick={() => cancel(item)} className={smallDangerButton}>Cancel</button>}
                   {item.status === "cancelled" && !started && <button type="button" disabled={saving} onClick={() => update(item, { status: "confirmed" }, `${item.customer_name}'s appointment is confirmed again.`)} className={smallButton}>Restore</button>}
                 </div>
                 {movingId === item.id && <MoveForm businessId={business.id} timezone={business.timezone} appointment={item} staff={staff} onMoved={(changes) => moved(item, changes)} onClose={() => setMovingId("")} />}

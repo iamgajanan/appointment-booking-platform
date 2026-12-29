@@ -9,6 +9,12 @@ test("a visitor picks a plan and asks for a call, and an admin activates them", 
   for (const price of ["₹499", "₹999", "₹1,999"]) await expect(page.locator(".price", { hasText: price }).first()).toBeVisible();
   await expect(page.getByText(/free today|₹0/i)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  if (process.env.SHOTS) {
+    await page.screenshot({ path: `${process.env.SHOTS}/home-phone.png`, fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.screenshot({ path: `${process.env.SHOTS}/home-desktop.png`, fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
   if (process.env.SHOTS) await page.locator("#pricing").screenshot({ path: `${process.env.SHOTS}/pricing.png` });
   await page.getByRole("link", { name: /Choose AI Agent/ }).click();
   await expect(page.getByRole("combobox", { name: /^Plan/ })).toHaveValue("ai");

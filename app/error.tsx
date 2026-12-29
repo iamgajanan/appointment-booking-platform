@@ -2,6 +2,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
+import { Button } from "@/components/ui/button";
 import { StatusPage } from "@/components/status-page";
 
 export default function ErrorPage({ error, retry }: { error: unknown; retry: () => void }) {
@@ -18,7 +19,7 @@ export default function ErrorPage({ error, retry }: { error: unknown; retry: () 
       message="We couldn't load this page. Try again in a moment."
       reference={digest}
     >
-      <button type="button" className="button button-dark" onClick={() => retry()}>Try again</button>
+      <Button size="lg" onClick={() => retry()}>Try again</Button>
     </StatusPage>
   );
 }
