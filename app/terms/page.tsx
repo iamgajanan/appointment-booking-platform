@@ -37,7 +37,7 @@ export default function TermsPage() {
       <p>Don&apos;t break the law, make fake bookings, send spam, try to reach other people&apos;s data, or overload or interfere with the service. We may limit or close accounts that do.</p>
 
       <h2>Price</h2>
-      <p>Appointly is free at the moment. If we introduce paid plans, you will be able to see the price and choose before you pay anything.</p>
+      <p>Plans and prices are on our <Link href="/#pricing">website</Link>. We agree the plan, the setup fee and any extra charges with you before you pay. If a price changes, we tell you before it applies to you.</p>
 
       <h2>Availability</h2>
       <p>Appointly is an early version. We work to keep it running, but it may sometimes be unavailable, have faults, or lose data, and emails and reminders can be late or fail to arrive. Don&apos;t rely on a reminder as your only record of an appointment.</p>

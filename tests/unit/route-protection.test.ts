@@ -10,6 +10,7 @@ const PUBLIC_ROUTES = [
   "/api/cron/appointment-reminders",
   "/api/public/appointments",
   "/api/public/availability",
+  "/api/public/enquiries",
   "/api/public/manage/[token]",
   "/api/public/password-reset",
   "/auth/confirm",

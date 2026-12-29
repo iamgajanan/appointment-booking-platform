@@ -44,6 +44,32 @@ export function describeSms({ business, customerName, startAt, status }: Omit<Sm
   return `Hi${name ? ` ${name}` : ""}, ${TEXTS[status](plain(business.name), when)}`;
 }
 
+async function deliverSms(number: string, text: string) {
+  const response = await fetch(URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${process.env.SMS_GATE_USERNAME}:${process.env.SMS_GATE_PASSWORD}`).toString("base64")}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ textMessage: { text }, phoneNumbers: [`+${number}`] }),
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) await reportFailure("Send SMS", { code: response.status });
+  return response.ok;
+}
+
+/** Texts us, on the number in ADMIN_ALERT_PHONE. Never throws. */
+export async function sendAdminSms(text: string) {
+  const number = smsNumber(process.env.ADMIN_ALERT_PHONE, "Asia/Kolkata");
+  if (!number) return false;
+  try {
+    return await deliverSms(number, text);
+  } catch (error) {
+    await reportFailure("Send SMS", { error });
+    return false;
+  }
+}
+
 /** Texts the customer, within the daily limit. Never throws, and never logs the number or the text. */
 export async function sendAppointmentSms({ customerPhone, request, ...sms }: Sms) {
   const number = smsNumber(customerPhone, sms.business.timezone);
@@ -59,19 +85,7 @@ export async function sendAppointmentSms({ customerPhone, request, ...sms }: Sms
       return false;
     }
 
-    const response = await fetch(URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${Buffer.from(`${process.env.SMS_GATE_USERNAME}:${process.env.SMS_GATE_PASSWORD}`).toString("base64")}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ textMessage: { text: describeSms(sms) }, phoneNumbers: [`+${number}`] }),
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!response.ok) {
-      await reportFailure("Send SMS", { code: response.status });
-      return false;
-    }
+    if (!(await deliverSms(number, describeSms(sms)))) return false;
     await supabase.from("sms_log").insert({ business_id: sms.business.id });
     return true;
   } catch (error) {

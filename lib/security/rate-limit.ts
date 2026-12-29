@@ -22,6 +22,7 @@ export const RATE_LIMITS = {
   whatsAppNotice: { name: "whatsapp-notice", limit: 6, windowSeconds: 3600 },
   /** Counted per customer number. */
   smsNotice: { name: "sms-notice", limit: 4, windowSeconds: 3600 },
+  enquiry: { name: "enquiry", limit: 5, windowSeconds: 3600 },
   publicAvailability: { name: "public-availability", limit: 120, windowSeconds: 60 },
 } satisfies Record<string, Policy>;
 

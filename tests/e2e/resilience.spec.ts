@@ -16,7 +16,7 @@ test("unknown pages show the 404 page", async ({ page }) => {
 
 test("the homepage leads to the legal pages and only sells what exists", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("Coming soon")).toHaveCount(2);
+  await expect(page.getByText(/coming soon|online payment/i)).toHaveCount(0);
   await expect(page.getByText(/webhook|calendar integration/i)).toHaveCount(0);
   await page.getByRole("link", { name: "Privacy", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Privacy policy" })).toBeVisible();

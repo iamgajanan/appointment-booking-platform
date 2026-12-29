@@ -26,7 +26,8 @@ Configure production values in the hosting provider's encrypted environment sett
 - `SUPABASE_SERVICE_ROLE_KEY` where server-side operations require it
 - `RESEND_API_KEY`
 - `EVOLUTION_API_URL`, `EVOLUTION_API_KEY` (the global key, secret) and `WHATSAPP_WEBHOOK_URL`: only needed for WhatsApp booking
-- `SMS_GATE_USERNAME` and `SMS_GATE_PASSWORD` (secret): only needed for reminder texts, at most 90 a day
+- `SMS_GATE_USERNAME` and `SMS_GATE_PASSWORD` (secret): only needed for texts, at most 90 a day to customers
+- `ADMIN_ALERT_PHONE`: gets a text for each website enquiry
 - `RESEND_FROM_EMAIL`
 - `CRON_SECRET`
 - `NEXT_PUBLIC_SENTRY_DSN` for error reporting (optional)
