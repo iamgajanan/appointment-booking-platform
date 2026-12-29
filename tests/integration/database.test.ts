@@ -208,3 +208,43 @@ describe("row-level security", () => {
     ).rejects.toThrow(/row-level security/);
   });
 });
+
+describe("staff", () => {
+  const addStaff = async (businessId = BUSINESS.id) =>
+    (await db.query<{ id: string }>("insert into staff (business_id, name) values ($1, 'Dr Asha') returning id", [businessId])).rows[0].id;
+  const bookWith = (staffId: string | null, start = "10:00", end = "10:30") => db.query<{ id: string }>(
+    "insert into appointments (business_id, service_id, staff_id, customer_name, start_at, end_at, status) values ($1, $2, $3, 'Asha', $4, $5, 'confirmed') returning id",
+    [BUSINESS.id, SERVICE.id, staffId, indiaTime(day, start), indiaTime(day, end)],
+  );
+
+  it("needs a person from this business once it has staff", async () => {
+    const [asha, stranger] = [await addStaff(), await addStaff(OTHER_BUSINESS.id)];
+    await expect(book()).rejects.toThrow(/Choose who/);
+    await expect(bookWith(stranger)).rejects.toThrow(/appointments_staff_fkey/);
+    await expect(bookWith(asha)).resolves.toBeDefined();
+    await db.query("update staff set is_active = false where id = $1", [asha]);
+    await expect(bookWith(asha, "11:00", "11:30")).rejects.toThrow(/staff member is not available/);
+  });
+
+  it("allows one booking at a time per person, and none beside a booking with nobody named", async () => {
+    await book({ start: "12:00", end: "12:30" });
+    const [asha, ravi] = [await addStaff(), await addStaff()];
+    await bookWith(asha);
+    await expect(bookWith(asha, "10:15", "10:45")).rejects.toThrow(/appointments_no_overlapping_active/);
+    await expect(bookWith(ravi, "10:15", "10:45")).resolves.toBeDefined();
+    await expect(bookWith(ravi, "12:15", "12:45")).rejects.toThrow(/overlaps another/);
+  });
+
+  it("is private to its owner, and goes with the business", async () => {
+    const asha = await addStaff();
+    await bookWith(asha);
+    await db.query("insert into staff_hours (business_id, staff_id, day_of_week, start_time, end_time) values ($1, $2, 1, '09:00', '12:00')", [BUSINESS.id, asha]);
+    for (const table of ["staff", "staff_hours"]) {
+      expect((await queryAs(db, { role: "authenticated", userId: OWNER.id }, `select * from ${table}`)).rows).toHaveLength(1);
+      expect((await queryAs(db, { role: "authenticated", userId: OTHER_OWNER.id }, `select * from ${table}`)).rows).toHaveLength(0);
+      await expect(queryAs(db, { role: "anon" }, `select * from ${table}`)).rejects.toThrow(/permission denied/);
+    }
+    await db.query("delete from businesses where id = $1", [BUSINESS.id]);
+    expect((await db.query("select * from staff")).rows).toHaveLength(0);
+  });
+});

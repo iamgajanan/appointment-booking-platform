@@ -4,6 +4,8 @@ type Client = Awaited<ReturnType<typeof createClient>>;
 export type OwnerAppointment = {
   id: string;
   service_id: string | null;
+  staff_id: string | null;
+  staff_name: string | null;
   /** The customer's own reason when they gave one, otherwise the service. */
   service_name: string;
   source: string | null;
@@ -19,19 +21,25 @@ export type OwnerAppointment = {
 export async function loadAppointments(supabase: Client, businessId: string, from?: string, to?: string): Promise<OwnerAppointment[]> {
   let query = supabase
     .from("appointments")
-    .select("id, service_id, customer_name, customer_phone, customer_email, reason, source, start_at, end_at, status")
+    .select("id, service_id, staff_id, customer_name, customer_phone, customer_email, reason, source, start_at, end_at, status")
     .eq("business_id", businessId)
     .order("start_at", { ascending: false })
     .limit(1000);
   if (from) query = query.gte("start_at", from);
   if (to) query = query.lt("start_at", to);
 
-  const [appointments, services] = await Promise.all([query, supabase.from("services").select("id, name").eq("business_id", businessId)]);
-  if (appointments.error || services.error) throw new Error("Unable to load appointments");
+  const [appointments, services, staff] = await Promise.all([
+    query,
+    supabase.from("services").select("id, name").eq("business_id", businessId),
+    supabase.from("staff").select("id, name").eq("business_id", businessId),
+  ]);
+  if (appointments.error || services.error || staff.error) throw new Error("Unable to load appointments");
 
   const names = new Map(services.data.map((service) => [service.id, service.name as string]));
+  const people = new Map(staff.data.map((member) => [member.id, member.name as string]));
   return appointments.data.map(({ reason, ...appointment }) => ({
     ...appointment,
+    staff_name: people.get(appointment.staff_id) ?? null,
     service_name: reason ?? names.get(appointment.service_id) ?? "General appointment",
   }));
 }

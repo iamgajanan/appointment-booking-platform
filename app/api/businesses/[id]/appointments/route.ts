@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { isValidEmail, isValidPhone, MAX_NAME_LENGTH } from "@/lib/booking/customer";
 import { describeBookingProblem } from "@/lib/booking/owner-errors";
+import { describeVisit, loadStaffName } from "@/lib/booking/staff";
 import { notifyCustomer } from "@/lib/notifications/customer";
 import { loadSettings } from "@/lib/notifications/settings";
+import { isUuid } from "@/lib/uuid";
 import { createClient } from "@/lib/supabase/server";
 
 const ALLOWED_STATUSES = new Set(["pending", "confirmed", "cancelled", "completed"]);
@@ -96,10 +98,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const customerPhone = String(body?.customerPhone ?? "").trim();
   const customerEmail = String(body?.customerEmail ?? "").trim().toLowerCase();
   const serviceId = String(body?.serviceId ?? "") || null;
+  const staffId = String(body?.staffId ?? "") || null;
   const start = Date.parse(String(body?.startAt ?? ""));
   if (!customerName || customerName.length > MAX_NAME_LENGTH) return NextResponse.json({ error: "Enter the customer's name" }, { status: 400 });
   if (customerPhone && !isValidPhone(customerPhone)) return NextResponse.json({ error: "Invalid phone number" }, { status: 400 });
   if (customerEmail && !isValidEmail(customerEmail)) return NextResponse.json({ error: "Invalid email address" }, { status: 400 });
+  if (staffId && !isUuid(staffId)) return NextResponse.json({ error: "Choose who the appointment is with" }, { status: 400 });
   if (Number.isNaN(start)) return NextResponse.json({ error: "Choose a valid date and time" }, { status: 400 });
 
   const [service, settings, notifications] = await Promise.all([
@@ -116,6 +120,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .insert({
       business_id: id,
       service_id: serviceId,
+      staff_id: staffId,
       customer_name: customerName,
       customer_phone: customerPhone || null,
       customer_email: customerEmail || null,
@@ -131,7 +136,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   // No confirmation for a visit that has already started.
   const told = start > Date.now()
-    ? await notifyCustomer({ settings: notifications, business, appointment, customer: { name: customerName, phone: customerPhone, email: customerEmail }, serviceName: service.data?.name ?? null, status: "confirmed", request })
+    ? await notifyCustomer({ settings: notifications, business, appointment, customer: { name: customerName, phone: customerPhone, email: customerEmail }, serviceName: describeVisit(service.data?.name, await loadStaffName(supabase, staffId)), status: "confirmed", request })
     : { emailSent: false, smsSent: false, whatsAppSent: false };
   return NextResponse.json({ appointment, ...told }, { status: 201 });
 }

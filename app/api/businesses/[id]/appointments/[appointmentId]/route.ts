@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { describeBookingProblem } from "@/lib/booking/owner-errors";
 import { resetReminder } from "@/lib/booking/managed-appointment";
+import { describeVisit, loadStaffName } from "@/lib/booking/staff";
+import { isUuid } from "@/lib/uuid";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { notifyCustomer } from "@/lib/notifications/customer";
@@ -25,7 +27,7 @@ export async function PATCH(
   const { data: business } = await supabase.from("businesses").select("id, name, timezone, whatsapp_enabled, whatsapp_instance").eq("id", id).eq("owner_id", user.id).maybeSingle();
   if (!business) return NextResponse.json({ error: "Business not found" }, { status: 404 });
 
-  const { data: existingAppointment } = await supabase.from("appointments").select("id, status, start_at, end_at").eq("id", appointmentId).eq("business_id", id).maybeSingle();
+  const { data: existingAppointment } = await supabase.from("appointments").select("id, status, staff_id, start_at, end_at").eq("id", appointmentId).eq("business_id", id).maybeSingle();
   if (!existingAppointment) return NextResponse.json({ error: "Appointment not found" }, { status: 404 });
 
   const body = await request.json().catch(() => ({}));
@@ -33,11 +35,15 @@ export async function PATCH(
   const startAt = body.start_at === undefined ? undefined : String(body.start_at);
   const endAt = body.end_at === undefined ? undefined : String(body.end_at);
   const override = body.override === true;
-  const isRescheduling = startAt !== undefined || endAt !== undefined;
+  const staffId: string = body.staff_id === undefined ? existingAppointment.staff_id : String(body.staff_id);
+  const changesStaff = staffId !== existingAppointment.staff_id;
+  const isRescheduling = startAt !== undefined || endAt !== undefined || changesStaff;
 
   if (status !== undefined && !allowedStatuses.has(status)) return NextResponse.json({ error: "Invalid appointment status" }, { status: 400 });
   if ((startAt && !endAt) || (!startAt && endAt)) return NextResponse.json({ error: "Both start_at and end_at are required" }, { status: 400 });
   if (isRescheduling && !reschedulableStatuses.has(existingAppointment.status)) return NextResponse.json({ error: "Only pending or confirmed appointments can be rescheduled" }, { status: 409 });
+
+  if (changesStaff && !isUuid(staffId)) return NextResponse.json({ error: "Choose who the appointment is with" }, { status: 400 });
 
   if (startAt && endAt) {
     if (!isValidDate(startAt) || !isValidDate(endAt)) return NextResponse.json({ error: "Start and end times must be valid dates" }, { status: 400 });
@@ -46,8 +52,9 @@ export async function PATCH(
     if (startTimestamp >= endTimestamp) return NextResponse.json({ error: "End time must be after start time" }, { status: 400 });
     if (startTimestamp <= Date.now() && !override) return NextResponse.json({ error: "Appointments must be scheduled in the future", canOverride: true }, { status: 400 });
 
-    const { data: conflict } = await supabase.from("appointments").select("id").eq("business_id", id).neq("id", appointmentId).neq("status", "cancelled").lt("start_at", new Date(endTimestamp).toISOString()).gt("end_at", new Date(startTimestamp).toISOString()).limit(1).maybeSingle();
-    if (conflict) return NextResponse.json({ error: "This time overlaps another appointment" }, { status: 409 });
+    const { data: nearby } = await supabase.from("appointments").select("id, staff_id").eq("business_id", id).neq("id", appointmentId).neq("status", "cancelled").lt("start_at", new Date(endTimestamp).toISOString()).gt("end_at", new Date(startTimestamp).toISOString());
+    // A booking with nobody named could be with anyone.
+    if (nearby?.some((item) => !staffId || !item.staff_id || item.staff_id === staffId)) return NextResponse.json({ error: "This time overlaps another appointment" }, { status: 409 });
   }
 
   const updates: Record<string, string | boolean> = {};
@@ -57,9 +64,13 @@ export async function PATCH(
     updates.end_at = new Date(endAt).toISOString();
     updates.overrides_rules = override;
   }
+  if (changesStaff) {
+    updates.staff_id = staffId;
+    updates.overrides_rules = override;
+  }
   if (!Object.keys(updates).length) return NextResponse.json({ error: "No changes provided" }, { status: 400 });
 
-  const { data: appointment, error } = await supabase.from("appointments").update(updates).eq("id", appointmentId).eq("business_id", id).select("id, customer_name, customer_phone, customer_email, reason, start_at, end_at, service_id, status").single();
+  const { data: appointment, error } = await supabase.from("appointments").update(updates).eq("id", appointmentId).eq("business_id", id).select("id, customer_name, customer_phone, customer_email, reason, start_at, end_at, service_id, staff_id, status").single();
   if (error) return NextResponse.json(describeBookingProblem(error.message, "Unable to update appointment"), { status: 400 });
 
   if (isRescheduling) await resetReminder(createAdminClient(), { id: appointment.id, business_id: id, start_at: appointment.start_at });
@@ -72,7 +83,7 @@ export async function PATCH(
 
   if (status !== undefined || isRescheduling) {
     await notifyCustomer({
-      settings: await loadSettings(supabase, id), business, appointment, serviceName, request,
+      settings: await loadSettings(supabase, id), business, appointment, serviceName: describeVisit(serviceName, await loadStaffName(supabase, appointment.staff_id)), request,
       customer: { name: appointment.customer_name, phone: appointment.customer_phone, email: appointment.customer_email },
       status: isRescheduling && status === undefined ? "rescheduled" : appointment.status,
     });

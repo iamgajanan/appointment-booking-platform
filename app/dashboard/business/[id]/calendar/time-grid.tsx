@@ -24,17 +24,40 @@ function visibleHours(days: CalendarDay[]) {
   };
 }
 
+/** Places entries that overlap side by side, as when two people work at the same time. */
+function inLanes<Entry extends { from: number; to: number }>(entries: Entry[]) {
+  const placed: (Entry & { left: string; width: string })[] = [];
+  let group: { entry: Entry; lane: number }[] = [];
+  let ends: number[] = [];
+  const finish = () => {
+    const width = 100 / ends.length;
+    placed.push(...group.map(({ entry, lane }) => ({ ...entry, left: `calc(${lane * width}% + 4px)`, width: `calc(${width}% - 8px)` })));
+    group = [];
+    ends = [];
+  };
+  for (const entry of [...entries].sort((a, b) => a.from - b.from)) {
+    if (ends.length && ends.every((end) => end <= entry.from)) finish();
+    const free = ends.findIndex((end) => end <= entry.from);
+    const lane = free < 0 ? ends.length : free;
+    ends[lane] = entry.to;
+    group.push({ entry, lane });
+  }
+  if (group.length) finish();
+  return placed;
+}
+
 type Props = {
   days: CalendarDay[];
   chosen: string;
   today: string;
   nowMinutes: number;
+  showStaff: boolean;
   onAdd: (date: string, minutes: number) => void;
   onSelect: (selected: Selected) => void;
   onChooseDay: (date: string) => void;
 };
 
-export default function TimeGrid({ days, chosen, today, nowMinutes, onAdd, onSelect, onChooseDay }: Props) {
+export default function TimeGrid({ days, chosen, today, nowMinutes, showStaff, onAdd, onSelect, onChooseDay }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const { first, last } = visibleHours(days);
   const hours = Array.from({ length: last - first }, (_, index) => first + index);
@@ -89,10 +112,10 @@ export default function TimeGrid({ days, chosen, today, nowMinutes, onAdd, onSel
                 {item.reason || "Blocked"} <span className="font-normal">{formatMinutes(from)}</span>
               </button>
             ))}
-            {day.appointments.map(({ item, from, to }) => (
-              <button key={item.id} type="button" onClick={() => onSelect({ appointment: item })} className={`absolute inset-x-1 overflow-hidden rounded-lg border-l-4 px-2 py-0.5 text-left text-xs leading-4 shadow-sm transition-shadow hover:shadow-md ${item.status === "completed" ? "border-[#5d8f55] bg-[#d8ebd0] text-[#1f4527]" : "border-[#4a86c0] bg-[#d9e9fa] text-[#173c60]"}`} style={{ top: top(from) - offset + 1, height: Math.max(20, top(to - from) - 2) }}>
+            {inLanes(day.appointments).map(({ item, from, to, left, width }) => (
+              <button key={item.id} type="button" onClick={() => onSelect({ appointment: item })} className={`absolute overflow-hidden rounded-lg border-l-4 px-2 py-0.5 text-left text-xs leading-4 shadow-sm transition-shadow hover:shadow-md ${item.status === "completed" ? "border-[#5d8f55] bg-[#d8ebd0] text-[#1f4527]" : "border-[#4a86c0] bg-[#d9e9fa] text-[#173c60]"}`} style={{ left, width, top: top(from) - offset + 1, height: Math.max(20, top(to - from) - 2) }}>
                 <strong className="block truncate">{item.customer_name}</strong>
-                <span className="block truncate">{formatMinutes(from)} · {item.service_name}</span>
+                <span className="block truncate">{formatMinutes(from)} · {showStaff && item.staff_name ? `${item.staff_name} · ` : ""}{item.service_name}</span>
               </button>
             ))}
             {day.date === today && nowMinutes >= first * 60 && nowMinutes <= last * 60 && (

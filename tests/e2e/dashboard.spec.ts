@@ -3,7 +3,7 @@ import { ADMIN, BUSINESS, indiaDate, indiaTime, OTHER_BUSINESS, OWNER, SERVICE }
 import { SUPABASE_URL } from "./urls";
 
 const base = `/dashboard/business/${BUSINESS.id}`;
-const SCREENS = ["", "/calendar", "/appointments", "/customers", "/services", "/hours", "/whatsapp", "/notifications", "/settings"];
+const SCREENS = ["", "/calendar", "/appointments", "/customers", "/services", "/team", "/hours", "/whatsapp", "/notifications", "/settings"];
 
 test.beforeEach(async ({ request }) => {
   await request.post(`${SUPABASE_URL}/test/reset`);
@@ -207,4 +207,56 @@ test("an owner changes the type of business", async ({ page, request }) => {
   await page.goto(`/book/${BUSINESS.slug}`);
   await expect(page.getByText(/^Salon/)).toBeVisible();
   await expect(page.getByLabel("Choose service").locator("option")).toHaveText(["Haircut", "Hair spa", "Hair colour", "Facial"]);
+});
+
+test("an owner adds doctors, customers choose one, and both fit in the calendar", async ({ page }) => {
+  await signIn(page);
+  await page.goto(`${base}/team`);
+  for (const name of ["Dr Asha Rao", "Dr Ravi"]) {
+    await page.getByRole("button", { name: "+ Add doctor" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add doctor" });
+    await dialog.getByLabel("Name").fill(name);
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText(`${name} added.`)).toBeVisible();
+  }
+  await page.getByRole("article").filter({ hasText: "Dr Ravi" }).getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Own days and hours").check();
+  await page.getByRole("button", { name: "Remove Sunday period 1" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Works Mon, Tue, Wed, Thu, Fri, Sat", { exact: true })).toBeVisible();
+  await page.getByRole("article").filter({ hasText: "Dr Ravi" }).getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("All opening hours").check();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Works all opening hours")).toHaveCount(2);
+
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/team.png` });
+
+  const date = indiaDate(3);
+  for (const [doctor, customer] of [["Dr Asha Rao", "First Patient"], ["Anyone available", "Second Patient"]]) {
+    await page.goto(`/book/${BUSINESS.slug}`);
+    await page.getByLabel("Choose doctor").selectOption({ label: doctor });
+    await page.getByLabel("Choose date").fill(date);
+    await page.getByRole("button", { name: /^10:00/ }).click();
+    await page.getByPlaceholder("Full name").fill(customer);
+    await page.getByPlaceholder("Phone number").fill("9876543210");
+    await page.getByRole("button", { name: /Confirm appointment/ }).click();
+    await expect(page.getByText(doctor === "Dr Asha Rao" ? "with Dr Asha Rao!" : "with Dr Ravi!")).toBeVisible();
+  }
+
+  await page.goto(`${base}/calendar?view=day&date=${date}`);
+  const first = page.getByRole("button", { name: /First Patient/ });
+  const second = page.getByRole("button", { name: /Second Patient/ });
+  const [a, b] = [await first.boundingBox(), await second.boundingBox()];
+  expect(a!.x + a!.width).toBeLessThanOrEqual(b!.x);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/team-calendar.png` });
+  await page.getByRole("group", { name: "Show calendar of" }).getByRole("button", { name: "Dr Ravi" }).click();
+  await expect(first).toHaveCount(0);
+
+  await second.click();
+  await expect(page.getByRole("dialog").getByText("with Dr Ravi")).toBeVisible();
+  await page.getByRole("button", { name: "Move" }).click();
+  await page.getByLabel("New time").fill("11:00");
+  await page.getByRole("combobox", { name: /^With/ }).selectOption({ label: "Dr Asha Rao" });
+  await page.getByRole("button", { name: "Save time" }).click();
+  await expect(page.getByText(/Second Patient is moved to .*11:00.* with Dr Asha Rao/)).toBeVisible();
 });

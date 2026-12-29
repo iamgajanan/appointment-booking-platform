@@ -26,7 +26,7 @@ export default function Home() {
         const offer = PLAN_OFFERS[key];
         return <div className={`price-card ${key === "ai" ? "featured" : ""}`} key={key}>{key === "ai" && <span className="popular">Most complete</span>}<h3>{PLANS[key].name}</h3><p>{offer.note}</p><div className="price">{rupees(offer.monthly)}<small>/month</small></div><p className="price-year">or {rupees(offer.yearly)} a year</p><Link href={`/signup?plan=${key}`} className={`button ${key === "ai" ? "button-dark" : "button-light"}`}>Choose {PLANS[key].name} ↗</Link><div className="price-features">{offer.features.map((feature) => <span key={feature}>✓ {feature}</span>)}</div></div>;
       })}</div>
-      <p className="price-notes">Prices are for one business with one calendar. One-time setup: {rupees(SETUP_FEE)}. WhatsApp and SMS charges, and GST where it applies, are extra. We agree everything with you before you pay.</p></section>
+      <p className="price-notes">Prices are for one business, with as many doctors or staff as you need. One-time setup: {rupees(SETUP_FEE)}. WhatsApp and SMS charges, and GST where it applies, are extra. We agree everything with you before you pay.</p></section>
     <footer className="footer container"><Link href="/" className="brand"><span className="brand-mark">✳</span> appointly</Link><span>© 2026 Appointly. Built for better bookings.</span><div><Link href="/login">Login</Link><a href="#pricing">Pricing</a><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></div></footer>
   </main>;
 }

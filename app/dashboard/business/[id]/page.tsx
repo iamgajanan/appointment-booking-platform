@@ -3,6 +3,7 @@ import { cardClass, EmptyState, mutedText, PageHeader } from "@/components/dashb
 import { localDayBounds, todayIn } from "@/lib/booking/availability";
 import { loadAppointments } from "@/lib/dashboard/appointments";
 import { requireOwnedBusiness } from "@/lib/dashboard/business";
+import { describeVisit } from "@/lib/booking/staff";
 import { formatDate, formatTime } from "@/lib/format";
 import ShareLink from "./share-link";
 
@@ -74,7 +75,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ id: s
               {todays.map((item) => (
                 <li key={item.id} className="flex items-baseline gap-4 py-3 text-sm">
                   <span className="w-20 shrink-0 font-semibold">{formatTime(item.start_at, timezone)}</span>
-                  <span className="min-w-0 flex-1"><strong className="block truncate">{item.customer_name}</strong><span className={mutedText}>{item.service_name}</span></span>
+                  <span className="min-w-0 flex-1"><strong className="block truncate">{item.customer_name}</strong><span className={mutedText}>{describeVisit(item.service_name, item.staff_name)}</span></span>
                   {item.customer_phone && <a href={`tel:${item.customer_phone}`} className="shrink-0 font-semibold !text-[#315c39] !underline">Call</a>}
                 </li>
               ))}
@@ -86,7 +87,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ id: s
               {later.map((item) => (
                 <li key={item.id} className="py-3 text-sm">
                   <strong>{item.customer_name}</strong>
-                  <span className={`block ${mutedText}`}>{formatDate(item.start_at, timezone)}, {formatTime(item.start_at, timezone)} · {item.service_name}</span>
+                  <span className={`block ${mutedText}`}>{formatDate(item.start_at, timezone)}, {formatTime(item.start_at, timezone)} · {describeVisit(item.service_name, item.staff_name)}</span>
                 </li>
               ))}
             </ul>

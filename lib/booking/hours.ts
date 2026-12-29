@@ -1,5 +1,8 @@
 export type Period = { startTime: string; endTime: string };
 
+/** The same, as stored. */
+export type DbPeriod = { start_time: string; end_time: string };
+
 export const MAX_PERIODS_PER_DAY = 6;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -41,4 +44,38 @@ export function addBreak(periods: Period[]): Period[] {
         ]
       : [period],
   );
+}
+
+export type HourInput = Period & { dayOfWeek: number };
+export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+function isHourInput(value: unknown): value is HourInput {
+  const hour = value as HourInput | null;
+  return (
+    typeof hour === "object" &&
+    hour !== null &&
+    Number.isInteger(hour.dayOfWeek) &&
+    hour.dayOfWeek in DAY_NAMES &&
+    typeof hour.startTime === "string" &&
+    typeof hour.endTime === "string"
+  );
+}
+
+/** Checks a week of hours sent by the dashboard. */
+export function parseHours(value: unknown): { hours: HourInput[] } | { error: string } {
+  if (!Array.isArray(value) || !value.every(isHourInput)) return { error: "hours must be a list of days with start and end times" };
+  for (const [dayOfWeek, dayName] of DAY_NAMES.entries()) {
+    const problem = findPeriodProblem(value.filter((hour) => hour.dayOfWeek === dayOfWeek));
+    if (problem) return { error: `${dayName}: ${problem}.` };
+  }
+  return { hours: value };
+}
+
+/** The parts of the opening hours when someone also works. */
+export function overlapPeriods(open: DbPeriod[], own: DbPeriod[]): DbPeriod[] {
+  return open.flatMap((a) => own.flatMap((b) => {
+    const start_time = a.start_time > b.start_time ? a.start_time : b.start_time;
+    const end_time = a.end_time < b.end_time ? a.end_time : b.end_time;
+    return start_time < end_time ? [{ start_time, end_time }] : [];
+  }));
 }

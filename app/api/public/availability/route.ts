@@ -14,6 +14,7 @@ export async function GET(request: Request) {
   const slug = url.searchParams.get("slug");
   const date = url.searchParams.get("date");
   const serviceId = url.searchParams.get("serviceId");
+  const staffId = url.searchParams.get("staffId");
 
   if (!slug || !date) {
     return NextResponse.json({ error: "slug and date are required" }, { status: 400 });
@@ -23,6 +24,10 @@ export async function GET(request: Request) {
   }
   if (serviceId && !isUuid(serviceId)) {
     return NextResponse.json({ error: "Selected service is not available" }, { status: 400 });
+  }
+
+  if (staffId && !isUuid(staffId)) {
+    return NextResponse.json({ error: "This person is not available" }, { status: 400 });
   }
 
   const supabase = createAdminClient();
@@ -44,7 +49,9 @@ export async function GET(request: Request) {
   }
 
   try {
-    return NextResponse.json({ business, date, ...(await loadDaySlots(supabase, business.id, business.timezone || "UTC", date, serviceId)) });
+    const { slots, closed } = await loadDaySlots(supabase, business.id, business.timezone || "UTC", date, { serviceId, staffId });
+    // Only the times: who is free when is the business's own affair.
+    return NextResponse.json({ business, date, slots: slots.map(({ value, label }) => ({ value, label })), closed });
   } catch (error) {
     await reportFailure("Load availability", { error });
     return NextResponse.json({ error: "Unable to load availability" }, { status: 503 });

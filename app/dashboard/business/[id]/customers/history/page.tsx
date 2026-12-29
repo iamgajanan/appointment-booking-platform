@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cardClass, EmptyState, mutedText, PageHeader, StatusBadge } from "@/components/dashboard/ui";
+import { describeVisit } from "@/lib/booking/staff";
 import { loadAppointments } from "@/lib/dashboard/appointments";
 import { requireOwnedBusiness } from "@/lib/dashboard/business";
 import { formatDateTime, formatTime } from "@/lib/format";
@@ -23,7 +24,7 @@ export default async function CustomerHistoryPage({ params, searchParams }: { pa
         <ul className="grid gap-3">
           {appointments.map((item) => (
             <li key={item.id} className={`${cardClass} flex flex-col justify-between gap-3 sm:flex-row sm:items-center`}>
-              <div><p className="text-sm font-semibold">{formatDateTime(item.start_at, timezone)} – {formatTime(item.end_at, timezone)}</p><p className={`mt-1 text-sm ${mutedText}`}>{item.service_name}</p></div>
+              <div><p className="text-sm font-semibold">{formatDateTime(item.start_at, timezone)} – {formatTime(item.end_at, timezone)}</p><p className={`mt-1 text-sm ${mutedText}`}>{describeVisit(item.service_name, item.staff_name)}</p></div>
               <StatusBadge status={item.status} />
             </li>
           ))}
