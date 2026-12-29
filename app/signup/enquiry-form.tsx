@@ -1,0 +1,50 @@
+"use client";
+
+import { type FormEvent, useState } from "react";
+import { BUSINESS_TYPES } from "@/lib/booking/business-type";
+import { type Plan, PLAN_KEYS, PLANS } from "@/lib/plans";
+
+export default function EnquiryForm({ initialPlan }: { initialPlan: Plan | "" }) {
+  const [state, setState] = useState<"ready" | "sending" | "sent">("ready");
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const details = Object.fromEntries(new FormData(event.currentTarget));
+    setState("sending");
+    setError("");
+    try {
+      const response = await fetch("/api/public/enquiries", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(details) });
+      if (response.ok) return setState("sent");
+      setError((await response.json().catch(() => null))?.error ?? "Something went wrong. Please try again.");
+    } catch {
+      setError("We couldn't reach Appointly. Check your connection and try again.");
+    }
+    setState("ready");
+  }
+
+  if (state === "sent") return <p role="status" className="rounded-xl bg-[#eef6ec] px-4 py-4 text-sm leading-relaxed text-[#315c39]"><strong>Thank you! We have your details.</strong><br />We&apos;ll call you soon to show you Appointly.</p>;
+
+  return (
+    <form onSubmit={submit} className="auth-form">
+      <label>Your name<input name="name" required maxLength={120} autoComplete="name" /></label>
+      <label>Type of business
+        <select name="businessType" required defaultValue="">
+          <option value="" disabled>Choose one</option>
+          {BUSINESS_TYPES.map((type) => <option key={type}>{type}</option>)}
+        </select>
+      </label>
+      <label>Phone number<input name="phone" type="tel" required maxLength={32} autoComplete="tel" /></label>
+      <label>City<input name="city" required maxLength={60} autoComplete="address-level2" /></label>
+      <label>Plan
+        <select name="plan" defaultValue={initialPlan}>
+          <option value="">Not sure yet</option>
+          {PLAN_KEYS.map((plan) => <option key={plan} value={plan}>{PLANS[plan].name}</option>)}
+        </select>
+      </label>
+      <div hidden><label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label></div>
+      {error && <p role="alert" className="text-sm text-[#9b3232]">{error}</p>}
+      <button type="submit" disabled={state === "sending"} className="button button-dark">{state === "sending" ? "Sending…" : "Request a call"}</button>
+    </form>
+  );
+}

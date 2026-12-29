@@ -1,3 +1,3 @@
 /** Shown publicly on the privacy policy and terms pages. */
 export const CONTACT_EMAIL = "iamgajanan12@gmail.com";
-export const LEGAL_LAST_UPDATED = "28 December 2026";
+export const LEGAL_LAST_UPDATED = "29 December 2026";

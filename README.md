@@ -180,6 +180,8 @@ RESEND_FROM_EMAIL=your_verified_sender_email
 # Optional: sends reminder texts through the SMS Gateway app (sms-gate.app)
 SMS_GATE_USERNAME=your_sms_gateway_username
 SMS_GATE_PASSWORD=your_sms_gateway_password
+# Optional: gets a text for each enquiry from the website
+ADMIN_ALERT_PHONE=your_mobile_number
 # Optional: lets businesses connect their own WhatsApp number
 EVOLUTION_API_URL=https://your-evolution-server
 EVOLUTION_API_KEY=your_evolution_global_api_key
