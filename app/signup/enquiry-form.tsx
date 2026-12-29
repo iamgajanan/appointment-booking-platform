@@ -23,11 +23,12 @@ export default function EnquiryForm({ initialPlan }: { initialPlan: Plan | "" })
     setState("ready");
   }
 
-  if (state === "sent") return <p role="status" className="rounded-xl bg-[#eef6ec] px-4 py-4 text-sm leading-relaxed text-[#315c39]"><strong>Thank you! We have your details.</strong><br />We&apos;ll call you soon to show you Appointly.</p>;
+  if (state === "sent") return <p role="status" className="rounded-xl bg-[#eef6ec] px-4 py-4 text-sm leading-relaxed text-[#315c39]"><strong>Thank you! We have your details.</strong><br />We&apos;ll call you to set everything up. When your account is ready, you get an email to choose your password.</p>;
 
   return (
     <form onSubmit={submit} className="auth-form">
       <label>Your name<input name="name" required maxLength={120} autoComplete="name" /></label>
+      <label>Business name<input name="businessName" required maxLength={120} autoComplete="organization" /></label>
       <label>Type of business
         <select name="businessType" required defaultValue="">
           <option value="" disabled>Choose one</option>
@@ -35,6 +36,7 @@ export default function EnquiryForm({ initialPlan }: { initialPlan: Plan | "" })
         </select>
       </label>
       <label>Phone number<input name="phone" type="tel" required maxLength={32} autoComplete="tel" /></label>
+      <label>Email, for your login<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>
       <label>City<input name="city" required maxLength={60} autoComplete="address-level2" /></label>
       <label>Plan
         <select name="plan" defaultValue={initialPlan}>

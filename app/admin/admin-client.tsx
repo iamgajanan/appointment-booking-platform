@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { CategoryField } from "@/components/category-field";
 import { describeCategory } from "@/lib/booking/business-type";
 import { createClient } from "@/lib/supabase/client";
 import { type Plan, PLAN_KEYS, PLANS } from "@/lib/plans";
+import { NewClients, type NewClient } from "./new-clients";
 import { BotKey, BusinessPlan } from "./plan-settings";
 
 export type AdminBusiness = {
@@ -39,13 +40,19 @@ async function send(url: string, method: string, body?: object) {
   return result;
 }
 
-export default function AdminClient({ email, businesses, botKey }: { email: string; businesses: AdminBusiness[]; botKey: React.ComponentProps<typeof BotKey>["status"] }) {
+export default function AdminClient({ email, businesses, newClients, ownsBusiness, botKey }: { email: string; businesses: AdminBusiness[]; newClients: NewClient[]; ownsBusiness: boolean; botKey: React.ComponentProps<typeof BotKey>["status"] }) {
   const router = useRouter();
   const [planFor, setPlanFor] = useState<AdminBusiness | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [activating, setActivating] = useState<NewClient | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);
+
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (activating) formRef.current?.scrollIntoView({ block: "start" });
+  }, [activating]);
 
   async function run(action: () => Promise<string>) {
     setSaving(true);
@@ -60,16 +67,33 @@ export default function AdminClient({ email, businesses, botKey }: { email: stri
     }
   }
 
+  function openForm(client: NewClient | null) {
+    setActivating(client);
+    setForm(client ? { ...EMPTY_FORM, plan: client.plan ?? "basic", name: client.businessName, category: client.businessType, phone: client.phone, ownerName: client.name, ownerEmail: client.email } : EMPTY_FORM);
+    setNotice(null);
+    setShowForm(true);
+  }
+
+  function setStatus(client: NewClient, status: "waiting" | "contacted" | "declined") {
+    if (status === "declined" && !window.confirm(`Remove ${client.businessName} from this list?`)) return;
+    void run(async () => {
+      await send(`/api/admin/enquiries/${client.id}`, "PATCH", { status });
+      return status === "contacted" ? `${client.businessName} is marked as contacted.` : status === "waiting" ? `${client.businessName} is waiting again.` : `${client.businessName} is off the list.`;
+    });
+  }
+
   function addBusiness(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void run(async () => {
-      const { emailSent } = await send("/api/admin/businesses", "POST", form);
+      const { emailSent } = await send("/api/admin/businesses", "POST", { ...form, enquiryId: activating?.id });
       const { name, ownerEmail } = form;
+      const done = activating ? "is active" : "added";
       setForm(EMPTY_FORM);
+      setActivating(null);
       setShowForm(false);
       return emailSent
-        ? `${name} added. We emailed ${ownerEmail}.`
-        : `${name} added, but the email to ${ownerEmail} could not be sent. Use "Send login link" to try again.`;
+        ? `${name} ${done}. We emailed ${ownerEmail}.`
+        : `${name} ${done}, but the email to ${ownerEmail} could not be sent. Use "Send login link" to try again.`;
     });
   }
 
@@ -103,6 +127,7 @@ export default function AdminClient({ email, businesses, botKey }: { email: stri
           </span>
           <div className="flex items-center gap-4 text-sm">
             <span className="hidden text-[#66736a] sm:inline">{email}</span>
+            {ownsBusiness && <Link href="/dashboard" className={buttonClass}>My dashboard</Link>}
             <button type="button" onClick={signOut} className={buttonClass}>Sign out</button>
           </div>
         </div>
@@ -114,7 +139,7 @@ export default function AdminClient({ email, businesses, botKey }: { email: stri
             <h1 className="text-4xl font-semibold tracking-[-1.8px]">Businesses</h1>
             <p className="mt-3 text-sm text-[#66736a]">{businesses.length} total, {businesses.filter((business) => !business.isActive).length} paused</p>
           </div>
-          <button type="button" onClick={() => setShowForm((value) => !value)} className={darkButtonClass}>{showForm ? "Close form" : "+ Add business"}</button>
+          <button type="button" onClick={() => (showForm ? setShowForm(false) : openForm(null))} className={darkButtonClass}>{showForm ? "Close form" : "+ Add business"}</button>
         </div>
 
         {notice && (
@@ -122,9 +147,9 @@ export default function AdminClient({ email, businesses, botKey }: { email: stri
         )}
 
         {showForm && (
-          <form onSubmit={addBusiness} className="mb-8 rounded-3xl border border-[#e2e9df] bg-white p-6">
-            <h2 className="text-xl font-semibold">Add a business</h2>
-            <p className="mt-2 text-sm text-[#66736a]">The owner gets an email with a link to choose their password.</p>
+          <form key={activating?.id ?? "new"} ref={formRef} onSubmit={addBusiness} className="mb-8 rounded-3xl border border-[#e2e9df] bg-white p-6">
+            <h2 className="text-xl font-semibold">{activating ? `Activate ${activating.businessName}` : "Add a business"}</h2>
+            <p className="mt-2 text-sm text-[#66736a]">{activating ? "Check the details. The owner then gets an email with a link to choose their password and sign in." : "The owner gets an email with a link to choose their password."}</p>
             <div className="mt-5 grid gap-5 md:grid-cols-2">
               {FIELDS.map(([field, label, type, required]) => (
                 <label key={field} className="grid gap-2 text-xs font-bold text-[#536358]">
@@ -146,10 +171,13 @@ export default function AdminClient({ email, businesses, botKey }: { email: stri
                 </select>
               </label>
             </div>
-            <button type="submit" disabled={saving} className={`mt-6 ${darkButtonClass}`}>{saving ? "Adding…" : "Add and send invitation"}</button>
+            <button type="submit" disabled={saving} className={`mt-6 ${darkButtonClass}`}>{saving ? "Saving…" : activating ? "Activate and send login link" : "Add and send invitation"}</button>
           </form>
         )}
 
+        <NewClients clients={newClients} saving={saving} onActivate={openForm} onStatus={setStatus} />
+
+        {newClients.length > 0 && <h2 className="mb-5 text-2xl font-semibold tracking-[-0.7px]">All businesses</h2>}
         {businesses.length === 0 ? (
           <p className="rounded-3xl border border-dashed border-[#ccd9c8] bg-white px-6 py-16 text-center">No businesses yet. Add your first one.</p>
         ) : (

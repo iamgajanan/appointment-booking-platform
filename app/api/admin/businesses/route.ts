@@ -6,6 +6,7 @@ import { reportFailure } from "@/lib/monitoring/report-failure";
 import { sendAccountEmail } from "@/lib/notifications/account-email";
 import { includesWhatsApp, isPlan } from "@/lib/plans";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isUuid } from "@/lib/uuid";
 import { newInstanceName } from "@/lib/whatsapp/evolution";
 
 function text(value: unknown) {
@@ -47,6 +48,13 @@ export async function POST(request: Request) {
     if (!isTimezone(timezone)) return NextResponse.json({ error: "Choose a valid timezone" }, { status: 400 });
 
     const supabase = createAdminClient();
+    const enquiryId = body?.enquiryId ?? null;
+    if (enquiryId !== null) {
+      const { data: enquiry, error } = isUuid(enquiryId) ? await supabase.from("enquiries").select("status").eq("id", enquiryId).maybeSingle() : { data: null, error: null };
+      if (error) throw error;
+      if (!enquiry) return NextResponse.json({ error: "This client was not found" }, { status: 404 });
+      if (enquiry.status === "activated") return NextResponse.json({ error: "This client is already active" }, { status: 409 });
+    }
     const origin = getAppOrigin(request);
     const owner = await inviteUser(supabase, ownerEmail, ownerName, origin);
     const slug = createSlug(name);
@@ -75,6 +83,11 @@ export async function POST(request: Request) {
       // A business without settings cannot take bookings, so do not leave half of one behind.
       await supabase.from("businesses").delete().eq("id", business.id);
       throw settingsError;
+    }
+
+    if (enquiryId !== null) {
+      const { error: enquiryError } = await supabase.from("enquiries").update({ status: "activated", business_id: business.id }).eq("id", enquiryId);
+      if (enquiryError) await reportFailure("Mark enquiry as activated", { code: enquiryError.code });
     }
 
     const email = owner.url

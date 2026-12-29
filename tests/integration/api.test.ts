@@ -41,6 +41,7 @@ import { GET as sendReminders } from "@/app/api/cron/appointment-reminders/route
 import { POST as createBooking } from "@/app/api/public/appointments/route";
 import { GET as getAvailability } from "@/app/api/public/availability/route";
 import { POST as changeBooking } from "@/app/api/public/manage/[token]/route";
+import { PATCH as updateEnquiry } from "@/app/api/admin/enquiries/[id]/route";
 import { POST as askBot } from "@/app/api/bot/whatsapp/route";
 import { POST as requestPasswordReset } from "@/app/api/public/password-reset/route";
 import { createManageToken, readManageToken } from "@/lib/booking/manage-link";
@@ -607,6 +608,29 @@ describe("platform admin APIs", () => {
     expect(await saved()).toEqual({ plan: "basic", whatsapp_enabled: false, whatsapp_instance: null, is_active: true });
     await signIn(OWNER);
     expect((await set({ plan: "ai" })).status).toBe(404);
+  });
+
+  it("activate a client from the website once", async () => {
+    await supabase.db.exec("delete from enquiries");
+    const { rows: [{ id }] } = await supabase.db.query<{ id: string }>(
+      "insert into enquiries (name, business_name, email, phone, city, business_type) values ('Meera', 'Meera Dental', 'meera@example.com', '9876543210', 'Pune', 'Dental clinic') returning id");
+    const mark = (status: string, enquiry = id) => updateEnquiry(request({ status }), params(enquiry));
+    expect((await mark("contacted")).status).toBe(404);
+    await signIn(OWNER);
+    expect((await mark("contacted")).status).toBe(404);
+    await signIn(ADMIN);
+    expect((await mark("contacted")).status).toBe(200);
+    // Only adding the business activates a client.
+    expect((await mark("activated")).status).toBe(400);
+    expect((await mark("contacted", crypto.randomUUID())).status).toBe(404);
+
+    expect((await addBusiness(request({ ...details, enquiryId: "x" }))).status).toBe(404);
+    const { business } = await (await addBusiness(request({ ...details, enquiryId: id }))).json();
+    expect((await supabase.db.query("select status, business_id from enquiries")).rows).toEqual([{ status: "activated", business_id: business.id }]);
+    expect((await addBusiness(request({ ...details, enquiryId: id }))).status).toBe(409);
+    expect((await mark("declined")).status).toBe(404);
+    const { data } = await (await createClient()).from("enquiries").select("id");
+    expect(data ?? []).toEqual([]);
   });
 
   it("choose the plan when adding a business", async () => {

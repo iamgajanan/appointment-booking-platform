@@ -16,7 +16,7 @@ export const OTHER_SERVICE = { id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", name:
 
 /** Two businesses in India, open 09:00-17:00 every day, with 30-minute services. */
 export async function seed(db) {
-  await db.exec("truncate auth.users cascade");
+  await db.exec("truncate auth.users, public.enquiries cascade");
   for (const user of [OWNER, OTHER_OWNER, ADMIN]) {
     await db.query("insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3)", [
       user.id,

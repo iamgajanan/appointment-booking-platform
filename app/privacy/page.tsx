@@ -22,7 +22,7 @@ export default function PrivacyPage() {
       <p>We collect your name, your email address, your password (stored in a form nobody can read back), and the business details, services, opening hours and appointments you enter.</p>
 
       <h2>If you ask us about Appointly</h2>
-      <p>When you fill in the form on our website, we collect your name, phone number, city, type of business and the plan you are interested in. We use them only to contact you about Appointly.</p>
+      <p>When you fill in the form on our website, we collect your name, phone number, email address, city, business name and type, and the plan you are interested in. We use them only to contact you about Appointly and to set up your account.</p>
 
       <h2>What we use it for</h2>
       <ul>
