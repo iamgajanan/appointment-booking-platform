@@ -3,10 +3,11 @@
 import { CaretLeft, CaretRight, Plus } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Shimmer } from "@/components/dashboard/skeleton";
-import { failure, Notice, type NoticeState, primaryButton, sendJson } from "@/components/dashboard/ui";
+import { failure, Notice, type NoticeState, primaryButton, secondaryButton, sendJson, chipClass } from "@/components/dashboard/ui";
 import { dayOfWeek, toLocal, todayIn } from "@/lib/booking/availability";
 import { overlapPeriods } from "@/lib/booking/hours";
 import type { StaffHour, StaffMember } from "@/lib/booking/staff";
+import { COMPLETED_COLOR, personColor } from "@/lib/calendar/colors";
 import { addDays, addMonths, formatDay, spanOnDate, weekOf } from "@/lib/calendar/dates";
 import { type View, VIEWS } from "@/lib/calendar/views";
 import type { OwnerAppointment } from "@/lib/dashboard/appointments";
@@ -45,7 +46,7 @@ type Props = {
 };
 
 const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-const iconButton = "grid h-11 w-11 place-items-center rounded-full border border-[#d5dfd0] bg-white hover:bg-[#f3f8f0]";
+const iconButton = "grid size-11 place-items-center rounded-lg border border-input bg-card hover:bg-muted";
 
 export default function CalendarClient({ businessId, timezone, initialNow, initialView, initialDate, initialMonth, hours, closures, services, staff, staffHours }: Props) {
   const [view, setView] = useState(initialView);
@@ -132,25 +133,25 @@ export default function CalendarClient({ businessId, timezone, initialNow, initi
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-[-0.8px] sm:text-3xl">{title}</h1>
+        <h1 className="text-3xl font-bold tracking-[-0.02em] sm:text-4xl">{title}</h1>
         <button type="button" onClick={addFromToolbar} className={`${primaryButton} flex items-center gap-2`}><Plus aria-hidden weight="bold" /> Add</button>
       </div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <button type="button" aria-label={`Previous ${view}`} onClick={() => step(-1)} className={iconButton}><CaretLeft aria-hidden /></button>
           <button type="button" aria-label={`Next ${view}`} onClick={() => step(1)} className={iconButton}><CaretRight aria-hidden /></button>
-          <button type="button" onClick={() => show(view, today)} className="h-11 rounded-full border border-[#d5dfd0] bg-white px-4 text-sm font-semibold hover:bg-[#f3f8f0]">Today</button>
+          <button type="button" onClick={() => show(view, today)} className={secondaryButton}>Today</button>
         </div>
-        <div role="group" aria-label="View" className="flex rounded-full border border-[#d5dfd0] bg-white p-1">
+        <div role="group" aria-label="View" className="flex rounded-lg border border-input bg-card p-1">
           {(Object.keys(VIEWS) as View[]).map((key) => (
-            <button key={key} type="button" aria-pressed={view === key} onClick={() => show(key, date)} className={`rounded-full px-3.5 py-2 text-sm font-semibold transition-colors ${view === key ? "bg-[#17221d] text-white" : "text-[#4a5a4f]"}`}>{VIEWS[key]}</button>
+            <button key={key} type="button" aria-pressed={view === key} onClick={() => show(key, date)} className={`min-h-9 rounded-md px-3.5 text-sm font-semibold transition-colors ${view === key ? "bg-foreground text-white" : "text-muted-foreground hover:text-foreground"}`}>{VIEWS[key]}</button>
           ))}
         </div>
       </div>
       {staff.length > 0 && (
         <div role="group" aria-label="Show calendar of" className="mb-4 flex gap-2 overflow-x-auto pb-1">
           {[{ id: "", name: "Everyone" }, ...staff].map((member) => (
-            <button key={member.id} type="button" aria-pressed={person === member.id} onClick={() => setPerson(member.id)} className={`shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold transition-colors ${person === member.id ? "bg-[#17221d] text-white" : "border border-[#d5dfd0] bg-white text-[#4a5a4f]"}`}>{member.name}</button>
+            <button key={member.id} type="button" aria-pressed={person === member.id} onClick={() => setPerson(member.id)} className={chipClass(person === member.id)}>{member.id && <span aria-hidden className={`size-2.5 rounded-full ${personColor(staff, member.id).dot}`} />}{member.name}</button>
           ))}
         </div>
       )}
@@ -159,25 +160,25 @@ export default function CalendarClient({ businessId, timezone, initialNow, initi
       {view === "day" && (
         <div className="mb-4 grid grid-cols-7 gap-1 sm:gap-2">
           {week.map((day) => (
-            <button key={day.date} type="button" aria-pressed={day.date === date} aria-label={`${formatDay(day.date, { weekday: "long", day: "numeric", month: "long" })}, ${day.appointments.length} booked`} onClick={() => show("day", day.date)} className={`grid justify-items-center gap-1 rounded-2xl py-2 text-xs transition-colors ${day.date === date ? "bg-[#17221d] text-white" : `border border-[#e2e9df] ${day.closed ? "bg-[#eef0ec] text-[#5f6d63]" : "bg-white"}`}`}>
+            <button key={day.date} type="button" aria-pressed={day.date === date} aria-label={`${formatDay(day.date, { weekday: "long", day: "numeric", month: "long" })}, ${day.appointments.length} booked`} onClick={() => show("day", day.date)} className={`grid justify-items-center gap-1 rounded-lg py-2 text-xs transition-colors ${day.date === date ? "border border-foreground bg-foreground text-white" : `border border-border ${day.closed ? "bg-muted text-muted-foreground" : "bg-card hover:border-input"}`}`}>
               <span>{formatDay(day.date, { weekday: "short" })}</span>
-              <span className={`text-base font-semibold ${day.date === today && day.date !== date ? "text-[#2c7a3f]" : ""}`}>{Number(day.date.slice(8))}</span>
-              <span className={`h-1.5 w-1.5 rounded-full ${day.appointments.length ? "bg-[#5b9bd8]" : "bg-transparent"}`} />
+              <span className={`text-base font-semibold ${day.date === today && day.date !== date ? "text-primary" : ""}`}>{Number(day.date.slice(8))}</span>
+              <span className={`h-1.5 w-1.5 rounded-full ${day.appointments.length ? "bg-marigold" : "bg-transparent"}`} />
             </button>
           ))}
         </div>
       )}
 
-      {!data && notice?.failed ? <button type="button" onClick={() => show(view, date)} className={primaryButton}>Try again</button> : !data ? <div role="status" aria-label="Loading"><Shimmer className="h-[60vh] w-full !rounded-3xl" /></div> : (
+      {!data && notice?.failed ? <button type="button" onClick={() => show(view, date)} className={primaryButton}>Try again</button> : !data ? <div role="status" aria-label="Loading"><Shimmer className="h-[60vh] w-full !rounded-xl" /></div> : (
         <div key={`${view}-${view === "month" ? month : view === "week" ? week[0].date : date}`} className="page-enter">
           {view === "month"
-            ? <MonthGrid date={date} today={today} describeDay={describeDay} onChoose={(day) => show("day", day)} />
-            : <TimeGrid days={view === "day" ? [describeDay(date)] : week} chosen={date} today={today} showStaff={staff.length > 0 && !person} nowMinutes={toLocal(now, timezone).minutes} onAdd={(day, minutes) => setAdding({ date: day, minutes })} onSelect={setSelected} onChooseDay={(day) => show("day", day)} />}
+            ? <MonthGrid date={date} today={today} staff={staff} describeDay={describeDay} onChoose={(day) => show("day", day)} />
+            : <TimeGrid days={view === "day" ? [describeDay(date)] : week} chosen={date} today={today} staff={staff} showStaff={staff.length > 0 && !person} nowMinutes={toLocal(now, timezone).minutes} onAdd={(day, minutes) => setAdding({ date: day, minutes })} onSelect={setSelected} onChooseDay={(day) => show("day", day)} />}
         </div>
       )}
 
-      <p className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-[#5f6d63]">
-        {[["bg-[#d9e9fa]", "Booked"], ["bg-[#d8ebd0]", "Completed"], ["blocked", "Blocked by you"], ["bg-[#e6e9e3]", "Closed"], ["border border-[#d5dfd0] bg-white", "Free, tap to add"]].map(([color, label]) => (
+      <p className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
+        {[...(staff.length ? [] : [[personColor(staff, null).dot, "Booked"]]), [COMPLETED_COLOR.dot, "Completed"], ["blocked", "Blocked by you"], ["bg-border", "Closed"], ["border border-input bg-card", "Free, tap to add"]].map(([color, label]) => (
           <span key={label} className="flex items-center gap-2"><span aria-hidden className={`h-3 w-3 rounded ${color}`} />{label}</span>
         ))}
         <span>Times are in {timezone}.</span>

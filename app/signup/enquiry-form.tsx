@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { BUSINESS_TYPES } from "@/lib/booking/business-type";
 import { type Plan, PLAN_KEYS, PLANS } from "@/lib/plans";
 
@@ -23,7 +24,7 @@ export default function EnquiryForm({ initialPlan }: { initialPlan: Plan | "" })
     setState("ready");
   }
 
-  if (state === "sent") return <p role="status" className="rounded-xl bg-[#eef6ec] px-4 py-4 text-sm leading-relaxed text-[#315c39]"><strong>Thank you! We have your details.</strong><br />We&apos;ll call you to set everything up. When your account is ready, you get an email to choose your password.</p>;
+  if (state === "sent") return <p role="status" className="rounded-xl bg-accent px-4 py-4 text-sm leading-relaxed text-primary"><strong>Thank you! We have your details.</strong><br />We&apos;ll call you to set everything up. When your account is ready, you get an email to choose your password.</p>;
 
   return (
     <form onSubmit={submit} className="auth-form">
@@ -45,8 +46,8 @@ export default function EnquiryForm({ initialPlan }: { initialPlan: Plan | "" })
         </select>
       </label>
       <div hidden><label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label></div>
-      {error && <p role="alert" className="text-sm text-[#9b3232]">{error}</p>}
-      <button type="submit" disabled={state === "sending"} className="button button-dark">{state === "sending" ? "Sending…" : "Request a call"}</button>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <Button type="submit" disabled={state === "sending"} size="lg">{state === "sending" ? "Sending…" : "Request a call"}</Button>
     </form>
   );
 }

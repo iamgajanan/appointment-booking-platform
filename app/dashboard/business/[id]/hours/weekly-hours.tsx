@@ -24,7 +24,7 @@ export default function WeeklyHours({ businessId, initialHours }: { businessId: 
 
   return (
     <section aria-labelledby="weekly-hours" className={cardClass}>
-      <h2 id="weekly-hours" className="text-lg font-semibold">Opening hours</h2>
+      <h2 id="weekly-hours" className="text-xl font-semibold">Opening hours</h2>
       <p className={`mb-5 mt-1 text-sm ${mutedText}`}>Use “Add break” for lunch, then adjust the times. Save when you are done.</p>
       <HoursEditor days={days} onChange={setDays} />
       <div className="mt-5"><Notice notice={notice} /></div>

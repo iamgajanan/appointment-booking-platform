@@ -2,6 +2,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
+import { Button } from "@/components/ui/button";
 import "./globals.css";
 import "./auth.css";
 
@@ -22,7 +23,7 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
               <p>We couldn&apos;t load Appointly. Try again in a moment.</p>
             </div>
             <div className="auth-form">
-              <button type="button" className="button button-dark" onClick={() => retry()}>Try again</button>
+              <Button size="lg" onClick={() => retry()}>Try again</Button>
             </div>
           </div>
         </main>

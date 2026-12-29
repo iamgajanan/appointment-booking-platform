@@ -27,8 +27,8 @@ export function PageSkeleton({ children = <CardsSkeleton /> }: { children?: Reac
 /** For screens outside the business menu: the admin area and the list of businesses. */
 export function StandaloneSkeleton() {
   return (
-    <div className="min-h-screen bg-[#f7f8f5]">
-      <div className="border-b border-[#e2e9df] bg-white"><div className="mx-auto flex max-w-7xl justify-between px-6 py-5 lg:px-10"><Shimmer className="h-8 w-36" /><Shimmer className="h-8 w-24 !rounded-full" /></div></div>
+    <div className="min-h-screen bg-background">
+      <div className="border-b border-border bg-card"><div className="mx-auto flex max-w-7xl justify-between px-6 py-5 lg:px-10"><Shimmer className="h-8 w-36" /><Shimmer className="h-8 w-24 !rounded-full" /></div></div>
       <main className="mx-auto max-w-7xl px-6 py-10 lg:px-10"><PageSkeleton><CardsSkeleton cards={6} columns="md:grid-cols-2 xl:grid-cols-3" /></PageSkeleton></main>
     </div>
   );

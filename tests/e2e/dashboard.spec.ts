@@ -238,6 +238,11 @@ test("an owner adds doctors, customers choose one, and both fit in the calendar"
     await page.getByLabel("Choose date").fill(date);
     await page.getByRole("button", { name: /^10:00/ }).click();
     await page.getByPlaceholder("Full name").fill(customer);
+    if (process.env.SHOTS) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.screenshot({ path: `${process.env.SHOTS}/book-phone.png`, fullPage: true });
+      await page.setViewportSize({ width: 1280, height: 800 });
+    }
     await page.getByPlaceholder("Phone number").fill("9876543210");
     await page.getByRole("button", { name: /Confirm appointment/ }).click();
     await expect(page.getByText(doctor === "Dr Asha Rao" ? "with Dr Asha Rao!" : "with Dr Ravi!")).toBeVisible();

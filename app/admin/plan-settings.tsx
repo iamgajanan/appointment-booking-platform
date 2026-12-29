@@ -35,13 +35,13 @@ export function BusinessPlan({ business, onSaved, onClose }: BusinessProps) {
         <fieldset className="grid gap-3">
           <legend className="sr-only">Plan</legend>
           {PLAN_KEYS.map((key) => (
-            <label key={key} className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 ${plan === key ? "border-[#5d8a60] bg-[#f3f8f0]" : "border-[#e2e9df]"}`}>
-              <input type="radio" name="plan" aria-label={PLANS[key].name} checked={plan === key} onChange={() => setPlan(key)} className="mt-1 h-4 w-4 accent-[#315c39]" />
+            <label key={key} className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 ${plan === key ? "border-primary bg-muted" : "border-border"}`}>
+              <input type="radio" name="plan" aria-label={PLANS[key].name} checked={plan === key} onChange={() => setPlan(key)} className="mt-1 h-4 w-4 accent-primary" />
               <span><span className="block text-sm font-semibold">{PLANS[key].name}</span><span className={`block text-sm ${mutedText}`}>{PLANS[key].description}</span></span>
             </label>
           ))}
         </fieldset>
-        {losesWhatsApp && <p className="rounded-2xl bg-[#fff6e0] px-4 py-3 text-sm text-[#6f4b0c]">This disconnects their WhatsApp number. They must connect it again if you change the plan back.</p>}
+        {losesWhatsApp && <p className="rounded-2xl bg-warning px-4 py-3 text-sm text-warning-foreground">This disconnects their WhatsApp number. They must connect it again if you change the plan back.</p>}
         {includesWhatsApp(plan) && (
           <details className="text-sm">
             <summary className="cursor-pointer py-2 font-semibold">Use a number I set up in Evolution</summary>
@@ -86,7 +86,7 @@ export function BotKey({ status }: { status: { createdAt: string; lastUsedAt: st
   }
 
   return (
-    <section aria-labelledby="bot-key" className="mt-10 rounded-3xl border border-[#e2e9df] bg-white p-6">
+    <section aria-labelledby="bot-key" className="mt-10 rounded-xl border border-border bg-card p-6">
       <h2 id="bot-key" className="text-xl font-semibold">WhatsApp assistant key</h2>
       <p className={`mt-2 text-sm ${mutedText}`}>
         n8n uses this key to reach Appointly.{" "}
@@ -95,7 +95,7 @@ export function BotKey({ status }: { status: { createdAt: string; lastUsedAt: st
       {key && (
         <div className="mt-4">
           <p className="text-sm font-semibold">Copy it now. It won&apos;t be shown again.</p>
-          <code className="mt-2 block break-all rounded-xl bg-[#f3f6f1] px-4 py-3 text-sm">Bearer {key}</code>
+          <code className="mt-2 block break-all rounded-xl bg-muted px-4 py-3 text-sm">Bearer {key}</code>
         </div>
       )}
       <div className="mt-4 flex flex-wrap gap-2">

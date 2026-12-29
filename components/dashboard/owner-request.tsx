@@ -23,7 +23,7 @@ export function useOwnerRequest<Result>(url: string, method: string, onSaved: (r
   }
 
   const refusal = problem?.notice && (
-    <div role="alert" className="rounded-2xl border border-[#f1c8c8] bg-[#fff0f0] px-4 py-3 text-sm text-[#9b3232]">
+    <div role="alert" className="rounded-2xl border border-destructive/30 bg-destructive/8 px-4 py-3 text-sm text-destructive">
       <p>{problem.notice.text.replace(/\.?$/, ".")}</p>
       {problem.body && <button type="button" disabled={saving} onClick={() => save(problem.body!)} className={`mt-3 ${primaryButton}`}>Do it anyway</button>}
     </div>

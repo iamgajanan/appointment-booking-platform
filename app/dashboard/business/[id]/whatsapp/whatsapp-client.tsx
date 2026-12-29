@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Shimmer } from "@/components/dashboard/skeleton";
-import { cardClass, failure, inputClass, labelClass, mutedText, Notice, type NoticeState, primaryButton, secondaryButton, sendJson } from "@/components/dashboard/ui";
+import { cardClass, dangerButton, failure, inputClass, labelClass, mutedText, Notice, type NoticeState, primaryButton, secondaryButton, sendJson } from "@/components/dashboard/ui";
 import type { WhatsAppStatus } from "@/lib/whatsapp/evolution";
 
 const POLL_MS = 4_000;
@@ -67,7 +67,7 @@ export default function WhatsAppClient({ businessId, businessName, aiOn }: { bus
   if (!status) {
     return notice
       ? <><Notice notice={notice} /><button type="button" onClick={() => { setNotice(null); void refresh(); }} className={primaryButton}>Try again</button></>
-      : <div role="status" aria-label="Loading"><Shimmer className="h-64 w-full !rounded-3xl" /></div>;
+      : <div role="status" aria-label="Loading"><Shimmer className="h-64 w-full !rounded-xl" /></div>;
   }
 
   if (status.state === "connected") {
@@ -75,11 +75,11 @@ export default function WhatsAppClient({ businessId, businessName, aiOn }: { bus
       <>
         <Notice notice={notice} />
         <section className={cardClass}>
-          <span className="rounded-full bg-[#e8f1e4] px-3 py-1 text-xs font-bold text-[#315c39]">Connected</span>
+          <span className="rounded-md bg-accent px-2 py-1 text-xs font-semibold text-accent-foreground">Connected</span>
           <h2 className="mt-4 text-2xl font-semibold">{status.number ?? "Your number"}</h2>
           <p className={`mt-2 text-sm ${mutedText}`}>{aiOn ? `The assistant replies to messages here as ${businessName}. Bookings appear in your calendar with the customer's reason.` : "Confirmations and reminders go out from this number. You answer messages yourself."}</p>
           <p className={`mt-2 text-sm ${mutedText}`}>Keep WhatsApp installed on that phone, and open it at least once every two weeks to stay connected.</p>
-          <button type="button" disabled={saving} onClick={disconnect} className={`mt-5 ${secondaryButton} !text-[#9b3232]`}>{saving ? "Disconnecting…" : "Disconnect"}</button>
+          <button type="button" disabled={saving} onClick={disconnect} className={`mt-5 ${dangerButton}`}>{saving ? "Disconnecting…" : "Disconnect"}</button>
         </section>
       </>
     );
@@ -90,13 +90,13 @@ export default function WhatsAppClient({ businessId, businessName, aiOn }: { bus
       <Notice notice={notice ?? (started && !saving && status.state === "disconnected" ? { text: "The code ran out before the number was linked. Start again when you are ready.", failed: true } : null)} />
       {status.state === "connecting" ? <LinkSteps status={status} saving={saving} onCancel={() => { setStarted(false); void run(() => sendJson(url, "DELETE")); }} /> : (
         <form onSubmit={connect} className={cardClass}>
-          <h2 className="text-lg font-semibold">Connect your number</h2>
-          <p className="mt-3 rounded-2xl bg-[#fff6e0] px-4 py-3 text-sm text-[#6f4b0c]"><strong>Use a number only for this business.</strong> {aiOn ? "The assistant replies to everyone who messages it, including friends and family." : "Customers will get their messages from it."}</p>
+          <h2 className="text-xl font-semibold">Connect your number</h2>
+          <p className="mt-3 rounded-2xl bg-warning px-4 py-3 text-sm text-warning-foreground"><strong>Use a number only for this business.</strong> {aiOn ? "The assistant replies to everyone who messages it, including friends and family." : "Customers will get their messages from it."}</p>
           <fieldset className="mt-5 grid gap-3">
             <legend className="mb-2 text-sm font-semibold">Where is that WhatsApp?</legend>
             {([["qr", "On another phone", "Scan a QR code shown on this screen."], ["code", "On this phone", "Type a short code into WhatsApp."]] as const).map(([value, title, description]) => (
-              <label key={value} className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 ${method === value ? "border-[#5d8a60] bg-[#f3f8f0]" : "border-[#e2e9df]"}`}>
-                <input type="radio" name="method" checked={method === value} onChange={() => setMethod(value)} className="mt-1 h-4 w-4 accent-[#315c39]" />
+              <label key={value} className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 ${method === value ? "border-primary bg-muted" : "border-border"}`}>
+                <input type="radio" name="method" checked={method === value} onChange={() => setMethod(value)} className="mt-1 h-4 w-4 accent-primary" />
                 <span><span className="block text-sm font-semibold">{title}</span><span className={`block text-sm ${mutedText}`}>{description}</span></span>
               </label>
             ))}
@@ -113,12 +113,12 @@ function LinkSteps({ status, saving, onCancel }: { status: Extract<WhatsAppStatu
   const code = status.pairingCode;
   return (
     <section className={cardClass}>
-      <h2 className="text-lg font-semibold">{code ? "Type this code into WhatsApp" : "Scan this code with WhatsApp"}</h2>
+      <h2 className="text-xl font-semibold">{code ? "Type this code into WhatsApp" : "Scan this code with WhatsApp"}</h2>
       <div className="mt-5 grid items-start gap-6 md:grid-cols-[auto_1fr]">
         {code
-          ? <p className="rounded-2xl bg-[#f3f6f1] px-6 py-5 text-center font-mono text-3xl font-bold tracking-[4px]">{code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code}</p>
+          ? <p className="rounded-2xl bg-muted px-6 py-5 text-center font-mono text-3xl font-bold tracking-[4px]">{code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code}</p>
           : status.qr
-            ? <Image src={status.qr} alt="WhatsApp QR code" width={260} height={260} unoptimized className="mx-auto rounded-2xl border border-[#e2e9df]" />
+            ? <Image src={status.qr} alt="WhatsApp QR code" width={260} height={260} unoptimized className="mx-auto rounded-2xl border border-border" />
             : <div role="status" aria-label="Getting a code"><Shimmer className="mx-auto h-[260px] w-[260px]" /></div>}
         <ol className="grid list-decimal gap-2 pl-5 text-sm">
           <li>Open WhatsApp, then <strong>Settings</strong>, or the <strong>⋮</strong> menu on Android.</li>
