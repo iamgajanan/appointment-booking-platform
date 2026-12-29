@@ -53,24 +53,25 @@ test("an owner cannot open someone else's business", async ({ page }) => {
   }
 });
 
-test("an owner with several businesses chooses and switches between them", async ({ page, browser }) => {
+test("an owner with several businesses lands in one and switches between them", async ({ page, browser }) => {
   const admin = await (await browser.newContext()).newPage();
   await signIn(admin, ADMIN);
   const response = await admin.request.post("/api/admin/businesses", { data: { name: "Second Clinic", ownerName: "Owner", ownerEmail: OWNER.email } });
   expect(response.status()).toBe(201);
 
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill(OWNER.email);
-  await page.getByLabel("Password", { exact: true }).fill(OWNER.password);
-  await page.getByRole("button", { name: /log in/i }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
-  await page.getByRole("link", { name: /Asha Dental/ }).click();
+  // Straight to a dashboard, with no list to choose from.
+  await signIn(page);
+  await expect(page).toHaveURL(new RegExp(`${base}$`));
   await page.getByRole("navigation", { name: "Business" }).getByRole("link", { name: "Services" }).click();
   await expect(page.getByRole("heading", { name: SERVICE.name })).toBeVisible();
   await page.getByRole("combobox", { name: "Business" }).selectOption({ label: "Second Clinic" });
   // Same screen, other business.
   await expect(page).toHaveURL(/\/services$/);
   await expect(page.getByText("No services yet")).toBeVisible();
+  // Next time, the one they used last opens.
+  await page.goto("/dashboard");
+  await expect(page.getByRole("combobox", { name: "Business" }).locator("option:checked")).toHaveText("Second Clinic");
+  await expect(page.getByRole("link", { name: "Admin" })).toHaveCount(0);
 });
 
 test("an owner adds, edits and hides a service that customers see", async ({ page }) => {

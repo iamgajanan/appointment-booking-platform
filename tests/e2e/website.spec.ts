@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { ADMIN } from "../support/fixtures.mjs";
+import { SUPABASE_URL } from "./urls";
 
-test("a visitor sees prices, picks a plan and asks for a call", async ({ page }) => {
+test("a visitor picks a plan and asks for a call, and an admin activates them", async ({ page, browser, request }) => {
+  await request.post(`${SUPABASE_URL}/test/reset`);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   for (const price of ["₹499", "₹999", "₹1,999"]) await expect(page.locator(".price", { hasText: price }).first()).toBeVisible();
@@ -13,15 +16,31 @@ test("a visitor sees prices, picks a plan and asks for a call", async ({ page })
   await page.getByLabel("Your name").fill("Dr Meera");
   await page.getByRole("combobox", { name: /^Type of business/ }).selectOption("Dental clinic");
   await page.getByLabel("Phone number").fill("9876543210");
+  await page.getByLabel("Business name").fill("Meera Dental");
+  await page.getByLabel(/^Email/).fill("meera@example.com");
   await page.getByLabel("City").fill("Pune");
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/enquiry.png`, fullPage: true });
 
-  // No email is set up in tests, so they are told how to reach us instead of losing what they typed.
-  await page.getByRole("button", { name: "Request a call" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Please write to" })).toBeVisible();
-  await expect(page.getByLabel("Your name")).toHaveValue("Dr Meera");
-
-  await page.route("**/api/public/enquiries", (route) => route.fulfill({ status: 201, json: { received: true } }));
   await page.getByRole("button", { name: "Request a call" }).click();
   await expect(page.getByText("Thank you! We have your details.")).toBeVisible();
+
+  // The admin sees an inactive client and activates it.
+  const admin = await (await browser.newContext()).newPage();
+  await admin.goto("/login");
+  await admin.getByLabel("Email address").fill(ADMIN.email);
+  await admin.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await admin.getByRole("button", { name: /log in/i }).click();
+  await admin.waitForURL(/\/admin/);
+  const card = admin.locator("article", { has: admin.getByRole("heading", { name: "Meera Dental" }) });
+  await expect(card.getByText("Inactive")).toBeVisible();
+  await card.getByRole("button", { name: "Mark as contacted" }).click();
+  await expect(card.getByText("Inactive · contacted")).toBeVisible();
+  if (process.env.SHOTS) await admin.screenshot({ path: `${process.env.SHOTS}/clients.png` });
+  await card.getByRole("button", { name: "Activate" }).click();
+  await expect(admin.getByLabel("Owner's email")).toHaveValue("meera@example.com");
+  await expect(admin.getByRole("combobox", { name: /^Plan/ })).toHaveValue("ai");
+  await admin.getByRole("button", { name: "Activate and send login link" }).click();
+  await expect(admin.getByText(/Meera Dental is active/)).toBeVisible();
+  await expect(card.getByText("Active", { exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Activate" })).toHaveCount(0);
 });

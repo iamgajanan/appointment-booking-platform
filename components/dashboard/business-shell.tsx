@@ -1,9 +1,10 @@
 "use client";
 
-import { Bell, CalendarBlank, Clock, House, List, ListChecks, SignOut, Storefront, Tag, Users, WhatsappLogo, X } from "@phosphor-icons/react";
+import { Bell, CalendarBlank, Clock, House, List, ListChecks, ShieldCheck, SignOut, Storefront, Tag, Users, WhatsappLogo, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
+import { LAST_BUSINESS_COOKIE } from "@/lib/dashboard/last-business";
 import { createClient } from "@/lib/supabase/client";
 
 const SECTIONS = [
@@ -22,15 +23,20 @@ type Props = {
   business: { id: string; name: string; isActive: boolean };
   businesses: { id: string; name: string }[];
   email: string;
+  isAdmin: boolean;
   children: React.ReactNode;
 };
 
-export function BusinessShell({ business, businesses, email, children }: Props) {
+export function BusinessShell({ business, businesses, email, isAdmin, children }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const menu = useRef<HTMLDialogElement>(null);
   const base = `/dashboard/business/${business.id}`;
   const current = SECTIONS.findLast((section) => pathname === `${base}${section.path}` || pathname.startsWith(`${base}${section.path}/`)) ?? SECTIONS[0];
+
+  useEffect(() => {
+    document.cookie = `${LAST_BUSINESS_COOKIE}=${business.id}; path=/dashboard; max-age=31536000; samesite=lax`;
+  }, [business.id]);
 
   async function signOut() {
     await createClient().auth.signOut();
@@ -76,6 +82,7 @@ export function BusinessShell({ business, businesses, email, children }: Props) 
         })}
       </nav>
       <div className="mt-auto pt-6">
+        {isAdmin && <Link href="/admin" className="mb-3 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#4a5a4f] hover:bg-[#f1f5ee]"><ShieldCheck aria-hidden size={20} /> Admin</Link>}
         <p className="truncate px-3 text-xs text-[#5f6d63]">{email}</p>
         <button type="button" onClick={signOut} className="mt-2 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#4a5a4f] hover:bg-[#f1f5ee]">
           <SignOut aria-hidden size={20} /> Sign out
