@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { MAX_STAFF_NAME_LENGTH } from "@/lib/booking/staff";
 import { getAppOrigin } from "@/lib/app-origin";
 import { inviteUser } from "@/lib/auth/access-link";
 import { getPlatformAdmin } from "@/lib/auth/platform-admin";
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
     const phone = text(body?.phone);
     const timezone = text(body?.timezone) || "Asia/Kolkata";
     if (!name || name.length > 120) return NextResponse.json({ error: "Enter a business name of up to 120 characters" }, { status: 400 });
-    if (!ownerName || ownerName.length > 120) return NextResponse.json({ error: "Enter the owner's name" }, { status: 400 });
+    if (!ownerName || ownerName.length > MAX_STAFF_NAME_LENGTH) return NextResponse.json({ error: "Enter the owner's name" }, { status: 400 });
     if (ownerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) return NextResponse.json({ error: "Enter a valid owner email" }, { status: 400 });
     if (text(body?.category).length > 120) return NextResponse.json({ error: "Type of business is too long" }, { status: 400 });
     if (phone.length > 32) return NextResponse.json({ error: "Phone number is too long" }, { status: 400 });
@@ -64,6 +65,7 @@ export async function POST(request: Request) {
       .insert({
         owner_id: owner.userId,
         name,
+        owner_name: ownerName,
         slug,
         category: text(body?.category) || null,
         timezone,

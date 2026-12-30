@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BusinessType } from "@/lib/booking/business-type";
 
 /** Someone customers can book with. */
-export type StaffMember = { id: string; name: string; role: string | null; is_owner?: boolean };
+export type StaffMember = { id: string; name: string; role: string | null; is_owner: boolean };
 export type StaffHour = { staff_id: string; day_of_week: number; start_time: string; end_time: string };
 
 export const MAX_STAFF = 100;
@@ -48,9 +48,9 @@ export function getStaffGuide(type: BusinessType, staff: StaffMember[]) {
 export const ownerFirst = <T extends { is_owner: boolean }>(staff: T[]) => [...staff].sort((a, b) => Number(b.is_owner) - Number(a.is_owner));
 
 export async function loadActiveStaff(supabase: SupabaseClient, businessId: string): Promise<StaffMember[]> {
-  const { data, error } = await supabase.from("staff").select("id, name, role").eq("business_id", businessId).eq("is_active", true).order("created_at");
+  const { data, error } = await supabase.from("staff").select("id, name, role, is_owner").eq("business_id", businessId).eq("is_active", true).order("created_at");
   if (error) throw error;
-  return data.map((member) => ({ ...member, is_owner: false }));
+  return ownerFirst(data);
 }
 
 export async function loadStaffName(supabase: SupabaseClient, staffId: string | null): Promise<string | null> {

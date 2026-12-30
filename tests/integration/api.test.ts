@@ -25,6 +25,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), flush: vi.fn(async
 import * as Sentry from "@sentry/nextjs";
 import { POST as sendAccessLink } from "@/app/api/admin/businesses/[id]/access-link/route";
 import { POST as createBotKey } from "@/app/api/admin/bot-key/route";
+import { PATCH as updateProfile } from "@/app/api/businesses/[id]/route";
 import { PATCH as setBusinessActive } from "@/app/api/admin/businesses/[id]/route";
 import { POST as addBusiness } from "@/app/api/admin/businesses/route";
 import { PATCH as updateAppointment } from "@/app/api/businesses/[id]/appointments/[appointmentId]/route";
@@ -1078,8 +1079,9 @@ describe("a business with several doctors", () => {
     expect(await ask("move", { appointmentId: appointments[0].appointmentId, date: day, time: "11:00" })).toMatchObject({ ok: true, message: "Changed. It is with Dr Asha Rao" });
   });
 
-  describe("when WhatsApp customers change their mind", () => {
+  describe("with the owner's name", () => {
     let ask: (action: string, body?: object, phone?: string) => Promise<Record<string, unknown> & { appointments?: Record<string, string>[] }>;
+    const hours = (from: string, to: string) => [{ dayOfWeek: new Date(`${day}T00:00:00Z`).getUTCDay(), startTime: from, endTime: to }];
     const wish = { date: day, time: "10:00", name: "Meena", reason: "Toothache" };
     const who = async () => (await supabase.db.query<{ name: string; start_at: Date }>("select s.name, a.start_at from appointments a join staff s on s.id = a.staff_id where a.status = 'confirmed'")).rows;
 
@@ -1088,9 +1090,27 @@ describe("a business with several doctors", () => {
       const { key } = await (await createBotKey()).json();
       await supabase.db.query("update businesses set plan = 'ai', whatsapp_enabled = true, whatsapp_instance = 'asha-clinic' where id = $1", [BUSINESS.id]);
       await signIn(OWNER);
+      const profile = await updateProfile(send({ name: BUSINESS.name, ownerName: "Dr Gajanan", category: "Clinic", timezone: "Asia/Kolkata" }, "PATCH"), params);
+      expect(await profile.json()).toMatchObject({ business: { owner_name: "Dr Gajanan" } });
       ask = async (action, body = {}, phone = "919876543210") => (await askBot(new Request("http://localhost/", {
         method: "POST", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify({ action, instance: "asha-clinic", customerPhone: phone, ...body }),
       }))).json();
+    });
+
+    it("books the owner unless someone else is named, and says who else is free", async () => {
+      const { bookingGuide } = await ask("business");
+      expect(bookingGuide).toMatch(/Dr Gajanan; Dr Asha Rao; Dr Ravi.+the appointment is with Dr Gajanan\./);
+      expect(await ask("times", wish)).toMatchObject({ with: "Dr Gajanan", otherPeople: [{ name: "Dr Asha Rao", freeTimes: expect.arrayContaining(["10:00"]) }, { name: "Dr Ravi" }] });
+      const booked = await ask("book", wish);
+      expect(booked).toMatchObject({ ok: true, say: expect.stringContaining("What: Toothache with Dr Gajanan") });
+      expect(await ask("book", wish, "918888877777")).toMatchObject({ ok: false, message: expect.stringMatching(/not free with Dr Gajanan.+free again from 10:30 AM.+Free at 10:00 AM: Dr Asha Rao, Dr Ravi/), freeAtThatTime: ["Dr Asha Rao", "Dr Ravi"] });
+      expect(await ask("book", { ...wish, reason: "Toothache with anyone" }, "918888877777")).toMatchObject({ ok: true, message: expect.stringMatching(/Dr Asha Rao|Dr Ravi/) });
+    });
+
+    it("says from when the owner is free", async () => {
+      const { rows } = await supabase.db.query<{ id: string }>("select id from staff where is_owner");
+      await changeStaff(send({ name: "Dr Gajanan", hours: hours("16:00", "17:00") }, "PATCH"), memberParams(rows[0].id));
+      expect(await ask("book", wish)).toMatchObject({ ok: false, message: expect.stringContaining("Dr Gajanan is free again from 4:00 PM") });
     });
 
     it.each(["with Dr Ravi", "Ravi", "Toothache with Ravi"])("changes only the person when asked with %j, even at short notice", async (reason) => {
@@ -1123,5 +1143,14 @@ describe("a business with several doctors", () => {
       expect(await who()).toHaveLength(1);
     });
 
+    it("keeps the owner in the team: renamed with the profile, hidden but never deleted", async () => {
+      const { rows } = await supabase.db.query<{ id: string }>("select id from staff where is_owner");
+      expect((await deleteStaff(send({}, "DELETE"), memberParams(rows[0].id))).status).toBe(409);
+      expect((await changeStaff(send({ name: "Dr G Shinde", hours: null }, "PATCH"), memberParams(rows[0].id))).status).toBe(200);
+      expect((await supabase.db.query("select owner_name from businesses where id = $1", [BUSINESS.id])).rows).toEqual([{ owner_name: "Dr G Shinde" }]);
+      await changeStaff(send({ isActive: false }, "PATCH"), memberParams(rows[0].id));
+      expect((await ask("business")).bookingGuide).not.toContain("Shinde");
+      expect((await updateProfile(send({ name: BUSINESS.name, ownerName: " " }, "PATCH"), params)).status).toBe(400);
+    });
   });
 });

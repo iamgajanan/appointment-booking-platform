@@ -248,3 +248,18 @@ describe("staff", () => {
     expect((await db.query("select * from staff")).rows).toHaveLength(0);
   });
 });
+
+describe("the owner's name", () => {
+  it("puts the owner in the team and gives them bookings without a name", async () => {
+    const { rows } = await book();
+    await db.query("update businesses set owner_name = 'Dr Meera' where id = $1", [BUSINESS.id]);
+    const staff = await db.query("select name, is_owner, a.id from staff s left join appointments a on a.staff_id = s.id");
+    expect(staff.rows).toEqual([{ name: "Dr Meera", is_owner: true, id: rows[0].id }]);
+  });
+
+  it("recognises an owner who is already in the team, and only their own business", async () => {
+    await db.query("insert into staff (business_id, name) values ($1, 'dr meera'), ($1, 'Ravi')", [BUSINESS.id]);
+    await queryAs(db, { role: "authenticated", userId: OWNER.id }, "update businesses set owner_name = 'Dr Meera'");
+    expect((await db.query("select name, is_owner from staff order by is_owner desc")).rows).toEqual([{ name: "dr meera", is_owner: true }, { name: "Ravi", is_owner: false }]);
+  });
+});

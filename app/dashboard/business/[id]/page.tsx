@@ -40,6 +40,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ id: s
   const setup = [
     { done: Boolean(services.data?.length), label: "Add your first service", href: `${base}/services` },
     { done: Boolean(hours.data?.length), label: "Set your opening hours", href: `${base}/hours` },
+    { done: Boolean(business.owner_name), label: "Add the owner's name, so customers know who they see", href: `${base}/settings` },
     { done: Boolean(business.phone), label: "Add a phone number customers can call", href: `${base}/settings` },
   ].filter((step) => !step.done);
 
@@ -67,7 +68,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ id: s
         <section aria-labelledby="setup" className="mb-5 rounded-xl bg-warning p-5 text-warning-foreground">
           <h2 id="setup" className="text-xl font-semibold">Finish setting up</h2>
           <ul className="mt-2">
-            {setup.map((step) => <li key={step.href}><Link href={step.href} className="flex min-h-11 items-center justify-between gap-3 border-t border-warning-foreground/20 text-sm font-medium hover:underline">{step.label}<CaretRight aria-hidden /></Link></li>)}
+            {setup.map((step) => <li key={step.label}><Link href={step.href} className="flex min-h-11 items-center justify-between gap-3 border-t border-warning-foreground/20 text-sm font-medium hover:underline">{step.label}<CaretRight aria-hidden /></Link></li>)}
           </ul>
         </section>
       )}

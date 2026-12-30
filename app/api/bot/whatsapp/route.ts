@@ -139,7 +139,7 @@ async function loadServices(supabase: AdminClient, businessId: string): Promise<
   return data;
 }
 
-/** The service and person the customer asked for, or a refusal when the business needs a clearer choice. */
+/** The service and person the customer asked for, or a refusal when the business needs a clearer choice. The owner sees everyone who names nobody. */
 async function understand({ supabase, business, body }: Context): Promise<Choice & { refusal?: NextResponse }> {
   const [services, staff] = await Promise.all([loadServices(supabase, business.id), loadActiveStaff(supabase, business.id)]);
   // The assistant names the person at the end of the reason: "toothache with Dr Asha".

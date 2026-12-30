@@ -195,9 +195,15 @@ test("an owner changes the type of business", async ({ page, request }) => {
   await page.goto(`/dashboard/business/${BUSINESS.id}/settings`);
   await expect(page.getByLabel("Type of business")).toHaveValue("Clinic");
   await page.getByLabel("Type of business").selectOption("Salon");
+  await page.getByLabel("Owner name").fill("Dr Meera");
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect(page.getByText(/Now open Services/)).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/type.png` });
+  await page.goto(`/dashboard/business/${BUSINESS.id}/team`);
+  await expect(page.getByRole("article").filter({ hasText: "Dr Meera" }).getByText("Owner")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  await page.goto(`/book/${BUSINESS.slug}`);
+  await expect(page.getByText("Appointments are with Dr Meera.")).toBeVisible();
   await page.goto(`/dashboard/business/${BUSINESS.id}/services`);
   await page.getByRole("button", { name: "Use common services" }).click();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/common.png` });

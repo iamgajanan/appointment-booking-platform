@@ -8,6 +8,7 @@ import { cardClass, failure, inputClass, labelClass, Notice, type NoticeState, P
 type Business = {
   id: string;
   name: string;
+  owner_name: string | null;
   category: string | null;
   timezone: string;
   phone: string | null;
@@ -18,6 +19,7 @@ type Business = {
 
 const FIELDS = [
   ["name", "Business name", "Pashan Dental Studio", "text"],
+  ["ownerName", "Owner name", "Gajanan Shinde", "text"],
   ["phone", "Phone", "+91 98765 43210", "tel"],
   ["whatsappNumber", "WhatsApp number", "+91 98765 43210", "tel"],
   ["address", "Address", "Pashan, Pune", "text"],
@@ -27,7 +29,7 @@ const TIMEZONES = ["Asia/Kolkata", "Asia/Dubai", "Europe/London", "America/New_Y
 export default function ProfileClient({ business }: { business: Business }) {
   const router = useRouter();
   const [details, setDetails] = useState({
-    name: business.name, category: business.category ?? "", phone: business.phone ?? "", whatsappNumber: business.whatsapp_number ?? "",
+    name: business.name, ownerName: business.owner_name ?? "", category: business.category ?? "", phone: business.phone ?? "", whatsappNumber: business.whatsapp_number ?? "",
     timezone: business.timezone, address: business.address ?? "", description: business.description ?? "",
   });
   const [saving, setSaving] = useState(false);
@@ -52,11 +54,11 @@ export default function ProfileClient({ business }: { business: Business }) {
 
   return (
     <>
-      <PageHeader title="Business profile" description="Your business details. Customers see your name and type of business, and your phone number if they need to contact you." />
+      <PageHeader title="Business profile" description="Your business details. Customers see your business name and type, your phone number, and the owner as the person they book with. If you don't see customers yourself, hide your name on the Team page." />
       <Notice notice={notice} />
       <form onSubmit={save} className={`${cardClass} grid gap-4 md:grid-cols-2`}>
         {FIELDS.map(([field, label, placeholder, type]) => (
-          <label key={field} className={labelClass}>{label}<input type={type} required={field === "name"} maxLength={type === "tel" ? 32 : 120} value={details[field]} onChange={(event) => setDetails({ ...details, [field]: event.target.value })} placeholder={placeholder} className={inputClass} /></label>
+          <label key={field} className={labelClass}>{label}<input type={type} required={field === "name" || field === "ownerName"} maxLength={type === "tel" ? 32 : field === "ownerName" ? 80 : 120} value={details[field]} onChange={(event) => setDetails({ ...details, [field]: event.target.value })} placeholder={placeholder} className={inputClass} /></label>
         ))}
         <CategoryField value={details.category} onChange={(category) => setDetails({ ...details, category })} labelClass={labelClass} inputClass={inputClass} />
         <label className={labelClass}>Timezone<select value={details.timezone} onChange={(event) => setDetails({ ...details, timezone: event.target.value })} className={inputClass}>{timezones.map((timezone) => <option key={timezone}>{timezone}</option>)}</select></label>
