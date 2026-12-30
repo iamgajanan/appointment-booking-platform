@@ -73,7 +73,7 @@ export async function PATCH(
   const { data: appointment, error } = await supabase.from("appointments").update(updates).eq("id", appointmentId).eq("business_id", id).select("id, customer_name, customer_phone, customer_email, reason, start_at, end_at, service_id, staff_id, status").single();
   if (error) return NextResponse.json(describeBookingProblem(error.message, "Unable to update appointment"), { status: 400 });
 
-  if (isRescheduling) await resetReminder(createAdminClient(), { id: appointment.id, business_id: id, start_at: appointment.start_at });
+  if (appointment.start_at !== existingAppointment.start_at) await resetReminder(createAdminClient(), { id: appointment.id, business_id: id, start_at: appointment.start_at });
 
   let serviceName: string | null = appointment.reason;
   if (appointment.service_id) {
@@ -85,7 +85,7 @@ export async function PATCH(
     await notifyCustomer({
       settings: await loadSettings(supabase, id), business, appointment, serviceName: describeVisit(serviceName, await loadStaffName(supabase, appointment.staff_id)), request,
       customer: { name: appointment.customer_name, phone: appointment.customer_phone, email: appointment.customer_email },
-      status: isRescheduling && status === undefined ? "rescheduled" : appointment.status,
+      status: status !== undefined || !isRescheduling ? appointment.status : appointment.start_at === existingAppointment.start_at ? "updated" : "rescheduled",
     });
   }
 

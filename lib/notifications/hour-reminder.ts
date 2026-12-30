@@ -25,10 +25,10 @@ export async function sendHourReminder(supabase: ReturnType<typeof createAdminCl
   const { data: claim } = await supabase.from("notification_logs").insert({ appointment_id: appointment.id, notification_type: HOUR_REMINDER }).select("id").maybeSingle();
   if (!claim) return false;
 
-  const details = { business, customerName: appointment.customer_name, customerPhone: phone, startAt: appointment.start_at };
+  const details = { business, customerName: appointment.customer_name, customerPhone: phone, serviceName, startAt: appointment.start_at, status: Date.parse(appointment.start_at) - Date.now() > HOUR * 0.75 ? "in-an-hour" : "soon" };
   const [whatsApp, texted] = await Promise.all([
-    byWhatsApp ? sendAppointmentWhatsApp({ ...details, serviceName, status: Date.parse(appointment.start_at) - Date.now() > HOUR * 0.75 ? "in-an-hour" : "soon" }) : null,
-    bySms ? sendAppointmentSms({ ...details, status: "reminder" }) : false,
+    byWhatsApp ? sendAppointmentWhatsApp(details) : null,
+    bySms ? sendAppointmentSms(details) : false,
   ]);
   if (whatsApp?.sent || texted) return true;
   if (whatsApp?.retry || bySms) await supabase.from("notification_logs").delete().eq("id", claim.id);

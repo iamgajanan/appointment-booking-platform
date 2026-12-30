@@ -1,6 +1,5 @@
-import { formatDateTime } from "@/lib/format";
 import { reportFailure } from "@/lib/monitoring/report-failure";
-import { greetingName, plain, type WhatsAppBusiness } from "@/lib/notifications/whatsapp";
+import { describeDetails, greetingName, INTROS, plain, type WhatsAppBusiness } from "@/lib/notifications/whatsapp";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { toWhatsAppNumber } from "@/lib/whatsapp/phone";
@@ -15,17 +14,12 @@ type Sms = {
   business: WhatsAppBusiness;
   customerName: string;
   customerPhone?: string | null;
+  /** The service, or the customer's own reason. */
+  serviceName?: string | null;
   startAt: string;
   status: string;
   /** Given for messages that a visitor can trigger, so nobody's phone can be flooded. */
   request?: Request;
-};
-
-const TEXTS: Record<string, (business: string, when: string) => string> = {
-  confirmed: (business, when) => `your appointment at ${business} is confirmed for ${when}.`,
-  rescheduled: (business, when) => `your appointment at ${business} has moved to ${when}.`,
-  cancelled: (business, when) => `your appointment at ${business} on ${when} has been cancelled.`,
-  reminder: (business, when) => `reminder: your appointment at ${business} is on ${when}.`,
 };
 
 export function isSmsConfigured() {
@@ -38,10 +32,11 @@ export function smsNumber(phone: string | null | undefined, timezone: string | n
   return isSmsConfigured() && number && /^91[6-9]\d{9}$/.test(number) ? number : null;
 }
 
-export function describeSms({ business, customerName, startAt, status }: Omit<Sms, "customerPhone" | "request">) {
+/** The same facts as on WhatsApp. Symbols outside the basic SMS alphabet make a text cost more, so spaces are plain ones. */
+export function describeSms({ business, customerName, status, ...details }: Omit<Sms, "customerPhone" | "request">) {
   const name = greetingName(customerName);
-  const when = formatDateTime(startAt, business.timezone || "Asia/Kolkata").replace(/\s/g, " ");
-  return `Hi${name ? ` ${name}` : ""}, ${TEXTS[status](plain(business.name), when)}`;
+  return [`Hi${name ? ` ${name}` : ""}, your appointment at ${plain(business.name)} ${INTROS[status]}.`, ...describeDetails({ business, status, ...details })]
+    .map((line) => line.replace(/\s/g, " ")).join("\n");
 }
 
 async function deliverSms(number: string, text: string) {
@@ -73,7 +68,7 @@ export async function sendAdminSms(text: string) {
 /** Texts the customer, within the daily limit. Never throws, and never logs the number or the text. */
 export async function sendAppointmentSms({ customerPhone, request, ...sms }: Sms) {
   const number = smsNumber(customerPhone, sms.business.timezone);
-  if (!number || !Object.hasOwn(TEXTS, sms.status) || Date.parse(sms.startAt) <= Date.now()) return false;
+  if (!number || !Object.hasOwn(INTROS, sms.status) || Date.parse(sms.startAt) <= Date.now()) return false;
 
   try {
     if (request && !(await checkRateLimit(request, RATE_LIMITS.smsNotice, number)).allowed) return false;

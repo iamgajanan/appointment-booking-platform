@@ -148,7 +148,7 @@ export default function CalendarClient({ businessId, timezone, initialNow, initi
           ))}
         </div>
       </div>
-      {staff.length > 0 && (
+      {staff.length > 1 && (
         <div role="group" aria-label="Show calendar of" className="mb-4 flex gap-2 overflow-x-auto pb-1">
           {[{ id: "", name: "Everyone" }, ...staff].map((member) => (
             <button key={member.id} type="button" aria-pressed={person === member.id} onClick={() => setPerson(member.id)} className={chipClass(person === member.id)}>{member.id && <span aria-hidden className={`size-2.5 rounded-full ${personColor(staff, member.id).dot}`} />}{member.name}</button>
@@ -173,12 +173,12 @@ export default function CalendarClient({ businessId, timezone, initialNow, initi
         <div key={`${view}-${view === "month" ? month : view === "week" ? week[0].date : date}`} className="page-enter">
           {view === "month"
             ? <MonthGrid date={date} today={today} staff={staff} describeDay={describeDay} onChoose={(day) => show("day", day)} />
-            : <TimeGrid days={view === "day" ? [describeDay(date)] : week} chosen={date} today={today} staff={staff} showStaff={staff.length > 0 && !person} nowMinutes={toLocal(now, timezone).minutes} onAdd={(day, minutes) => setAdding({ date: day, minutes })} onSelect={setSelected} onChooseDay={(day) => show("day", day)} />}
+            : <TimeGrid days={view === "day" ? [describeDay(date)] : week} chosen={date} today={today} staff={staff} showStaff={staff.length > 1 && !person} nowMinutes={toLocal(now, timezone).minutes} onAdd={(day, minutes) => setAdding({ date: day, minutes })} onSelect={setSelected} onChooseDay={(day) => show("day", day)} />}
         </div>
       )}
 
       <p className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
-        {[...(staff.length ? [] : [[personColor(staff, null).dot, "Booked"]]), [COMPLETED_COLOR.dot, "Completed"], ["blocked", "Blocked by you"], ["bg-border", "Closed"], ["border border-input bg-card", "Free, tap to add"]].map(([color, label]) => (
+        {[...(staff.length > 1 ? [] : [[personColor(staff, null).dot, "Booked"]]), [COMPLETED_COLOR.dot, "Completed"], ["blocked", "Blocked by you"], ["bg-border", "Closed"], ["border border-input bg-card", "Free, tap to add"]].map(([color, label]) => (
           <span key={label} className="flex items-center gap-2"><span aria-hidden className={`h-3 w-3 rounded ${color}`} />{label}</span>
         ))}
         <span>Times are in {timezone}.</span>

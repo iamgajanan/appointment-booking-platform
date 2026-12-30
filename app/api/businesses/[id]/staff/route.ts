@@ -18,7 +18,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (listError) return NextResponse.json({ error: "Unable to add this person" }, { status: 503 });
   if (existing.length >= MAX_STAFF) return NextResponse.json({ error: `You can add at most ${MAX_STAFF} people` }, { status: 409 });
 
-  const { data: staff, error } = await supabase.from("staff").insert({ business_id: id, ...parsed.staff }).select("id, name, role, is_active").single();
+  const { data: staff, error } = await supabase.from("staff").insert({ business_id: id, ...parsed.staff }).select("id, name, role, is_owner, is_active").single();
   if (error) return NextResponse.json({ error: "Unable to add this person" }, { status: 500 });
 
   let assigned = 0;

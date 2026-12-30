@@ -15,17 +15,17 @@ async function findMember({ params }: Context) {
   const { data: business } = await supabase.from("businesses").select("id").eq("id", id).eq("owner_id", user.id).maybeSingle();
   if (!business) return { response: NextResponse.json({ error: "Business not found" }, { status: 404 }) };
 
-  const { data: member } = isUuid(staffId) ? await supabase.from("staff").select("id").eq("id", staffId).eq("business_id", id).maybeSingle() : { data: null };
+  const { data: member } = isUuid(staffId) ? await supabase.from("staff").select("id, name, is_owner").eq("id", staffId).eq("business_id", id).maybeSingle() : { data: null };
   if (!member) return { response: NextResponse.json({ error: "Person not found" }, { status: 404 }) };
-  return { supabase, id, staffId };
+  return { supabase, id, staffId, member };
 }
 
 /** `{ isActive }` shows or hides someone. Otherwise `{ name, role, hours }`, where null hours means the opening hours. */
 export async function PATCH(request: Request, context: Context) {
   const found = await findMember(context);
   if (found.response) return found.response;
-  const { supabase, id, staffId } = found;
-  const save = (changes: object) => supabase.from("staff").update(changes).eq("id", staffId).eq("business_id", id).select("id, name, role, is_active").single();
+  const { supabase, id, staffId, member } = found;
+  const save = (changes: object) => supabase.from("staff").update(changes).eq("id", staffId).eq("business_id", id).select("id, name, role, is_owner, is_active").single();
 
   const body = await request.json().catch(() => null);
   if (typeof body?.isActive === "boolean") {
@@ -39,6 +39,11 @@ export async function PATCH(request: Request, context: Context) {
   if ("error" in week) return NextResponse.json({ error: week.error }, { status: 400 });
   if (body.hours !== null && !week.hours.length) return NextResponse.json({ error: "Choose at least one working day, or hide this person" }, { status: 400 });
 
+  if (member.is_owner && parsed.staff.name !== member.name) {
+    // The business profile holds this name, and passes it on to the team.
+    const { error } = await supabase.from("businesses").update({ owner_name: parsed.staff.name }).eq("id", id);
+    if (error) return NextResponse.json({ error: "Unable to save" }, { status: 500 });
+  }
   const { data, error } = await save(parsed.staff);
   if (error) return NextResponse.json({ error: "Unable to save" }, { status: 500 });
 
@@ -54,7 +59,8 @@ export async function PATCH(request: Request, context: Context) {
 export async function DELETE(_request: Request, context: Context) {
   const found = await findMember(context);
   if (found.response) return found.response;
-  const { supabase, id, staffId } = found;
+  const { supabase, id, staffId, member } = found;
+  if (member.is_owner) return NextResponse.json({ error: "The owner can be hidden, but not deleted" }, { status: 409 });
 
   const { error } = await supabase.from("staff").delete().eq("id", staffId).eq("business_id", id);
   if (error?.code === "23503") return NextResponse.json({ error: "This person has bookings, so their name must stay. Choose Hide instead" }, { status: 409 });

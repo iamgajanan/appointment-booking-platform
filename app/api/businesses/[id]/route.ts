@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { MAX_STAFF_NAME_LENGTH } from "@/lib/booking/staff";
 import { createClient } from "@/lib/supabase/server";
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -13,6 +14,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
   const updates = {
     name: String(body.name ?? "").trim(),
+    // Left out by older pages that are still open.
+    ...(body.ownerName === undefined ? {} : { owner_name: String(body.ownerName ?? "").trim() }),
     category: String(body.category ?? "").trim() || null,
     phone: String(body.phone ?? "").trim() || null,
     whatsapp_number: String(body.whatsappNumber ?? "").trim() || null,
@@ -22,6 +25,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   };
 
   if (!updates.name || updates.name.length > 120) return NextResponse.json({ error: "Business name is required and must be at most 120 characters" }, { status: 400 });
+  if (updates.owner_name !== undefined && (!updates.owner_name || updates.owner_name.length > MAX_STAFF_NAME_LENGTH)) return NextResponse.json({ error: "Enter the owner's name, up to 80 characters" }, { status: 400 });
   if (updates.category && updates.category.length > 120) return NextResponse.json({ error: "Type of business is too long" }, { status: 400 });
   if (updates.phone && updates.phone.length > 32) return NextResponse.json({ error: "Phone number is too long" }, { status: 400 });
   if (updates.whatsapp_number && updates.whatsapp_number.length > 32) return NextResponse.json({ error: "WhatsApp number is too long" }, { status: 400 });
@@ -32,7 +36,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     .update(updates)
     .eq("id", id)
     .eq("owner_id", user.id)
-    .select("id, name, slug, category, timezone, phone, whatsapp_number, address, description")
+    .select("id, name, slug, owner_name, category, timezone, phone, whatsapp_number, address, description")
     .maybeSingle();
 
   if (error) return NextResponse.json({ error: "Unable to update business" }, { status: 500 });

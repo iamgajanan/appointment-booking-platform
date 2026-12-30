@@ -93,17 +93,17 @@ export default function TeamClient({ businessId, word, example, initialStaff, in
       </PageHeader>
       {!form && <Notice notice={notice} />}
 
-      {staff.length === 0 ? <EmptyState title="Working alone?">Then you need nothing here. Add people when customers should choose who they see.</EmptyState> : (
+      {staff.length === 0 ? <EmptyState title="Nobody here yet">Add the owner&apos;s name in Business profile, then add everyone else customers can choose.</EmptyState> : (
         <div className="grid gap-4 md:grid-cols-2">
           {staff.map((member) => (
             <article key={member.id} className={`${cardClass} flex flex-col`}>
-              <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-semibold">{member.name}</h2>{!member.is_active && <Badge variant="warning">Hidden</Badge>}</div>
+              <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-semibold">{member.name}</h2><span className="flex gap-1.5">{member.is_owner && <Badge variant="secondary">Owner</Badge>}{!member.is_active && <Badge variant="warning">Hidden</Badge>}</span></div>
               {member.role && <p className="mt-1 text-sm font-semibold">{member.role}</p>}
               <p className={`mt-1 text-sm ${mutedText}`}>{describeDays(member.id)}</p>
               <div className="mt-auto flex flex-wrap gap-2 pt-4">
                 <button type="button" disabled={saving} onClick={() => edit(member)} className={secondaryButton}>Edit</button>
                 <button type="button" disabled={saving} onClick={() => setActive(member, !member.is_active)} className={secondaryButton}>{member.is_active ? "Hide" : "Show"}</button>
-                <button type="button" disabled={saving} onClick={() => remove(member)} className={dangerButton}>Delete</button>
+                {!member.is_owner && <button type="button" disabled={saving} onClick={() => remove(member)} className={dangerButton}>Delete</button>}
               </div>
             </article>
           ))}

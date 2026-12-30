@@ -3,7 +3,7 @@ import { reportFailure } from "@/lib/monitoring/report-failure";
 
 const DEFAULT_TIMEZONE = "Asia/Kolkata";
 /** Emails about an appointment that is still ahead offer a way to change it. */
-const CHANGEABLE_STATUSES = new Set(["pending", "confirmed", "rescheduled", "reminder"]);
+const CHANGEABLE_STATUSES = new Set(["pending", "confirmed", "rescheduled", "updated", "reminder"]);
 
 type AppointmentEmailInput = {
   customerName: string;
@@ -25,7 +25,7 @@ type OwnerEmailInput = {
   customerPhone?: string | null;
   customerEmail?: string | null;
   serviceName?: string | null;
-  change: "booked" | "cancelled" | "rescheduled";
+  change: "booked" | "cancelled" | "rescheduled" | "updated";
   /** WhatsApp bookings carry the customer's own reason in `serviceName`. */
   via?: "website" | "whatsapp";
   startAt: string;
@@ -97,7 +97,9 @@ export async function sendAppointmentEmail(input: AppointmentEmailInput) {
     ? `This is a reminder of your upcoming appointment with <strong>${businessName}</strong>.`
     : input.status === "rescheduled"
       ? `Your appointment with <strong>${businessName}</strong> has been <strong>rescheduled</strong>. The new time is below.`
-      : `Your appointment with <strong>${businessName}</strong> is <strong>${escapeHtml(input.status)}</strong>.`;
+      : input.status === "updated"
+        ? `Your appointment with <strong>${businessName}</strong> has been <strong>updated</strong>. The time stays the same.`
+        : `Your appointment with <strong>${businessName}</strong> is <strong>${escapeHtml(input.status)}</strong>.`;
   const manageLink = input.manageUrl && CHANGEABLE_STATUSES.has(input.status)
     ? `<p><a href="${escapeHtml(input.manageUrl)}" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#17211b;color:#ffffff;text-decoration:none"><strong>Cancel or reschedule</strong></a></p>
       <p>Anyone with this link can change your appointment, so don't forward it.</p>`

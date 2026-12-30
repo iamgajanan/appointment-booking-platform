@@ -285,7 +285,7 @@ describe("the reminder one hour before", () => {
     expect(await databaseCalls()).toBe(1);
     expect(await run()).toMatchObject({ sent: 0, hourReminders: 1 });
     expect(evolution.messages).toEqual([expect.objectContaining({ number: "919975081343", text: expect.stringContaining("is in about 1 hour") })]);
-    expect(texts).toEqual([{ phoneNumbers: ["+919975081343"], textMessage: { text: expect.stringMatching(/^Hi Asha, reminder: your appointment at Asha Dental is on [ -~]+\.$/) } }]);
+    expect(texts).toEqual([{ phoneNumbers: ["+919975081343"], textMessage: { text: expect.stringMatching(/^Hi Asha, your appointment at Asha Dental is in about 1 hour\.\nWhen: [ -~]+\nWhat: [ -~]+$/) } }]);
     expect(await databaseCalls()).toBe(0);
     expect(await run()).toMatchObject({ hourReminders: 0 });
     expect(texts).toHaveLength(1);
@@ -341,13 +341,13 @@ describe("the reminder one hour before", () => {
     await signIn();
     const add = async (hour: number) => (await addByOwner(post({ customerName: "Ravi", customerPhone: "9975081343", customerEmail: "ravi@example.com", serviceId: SERVICE.id, startAt: indiaTime(day, `${hour}:00`) }), { params: Promise.resolve({ id: BUSINESS.id }) })).json();
     expect(await add(10)).toMatchObject({ emailSent: true, smsSent: true, whatsAppSent: true });
-    expect(texts[0].textMessage.text).toMatch(/^Hi Ravi, your appointment at Asha Dental is confirmed for .+10:00 am\.$/);
+    expect(texts[0].textMessage.text).toMatch(/^Hi Ravi, your appointment at Asha Dental is confirmed\.\nWhen: .+10:00 am\nWhat: Consultation$/);
     await supabase.db.query("update business_notification_settings set send_email = false, send_whatsapp = false");
     expect(await add(11)).toMatchObject({ emailSent: false, smsSent: true, whatsAppSent: false });
     const { appointment, updatesUrl } = await (await book({ startAt: indiaTime(day, "12:00"), endAt: indiaTime(day, "12:30") })).json();
     expect(updatesUrl).toBeNull();
     await changeByOwner(post({ status: "cancelled" }), { params: Promise.resolve({ id: BUSINESS.id, appointmentId: appointment.id }) });
-    expect(texts.map((item) => item.textMessage.text).slice(2)).toEqual([expect.stringContaining("is confirmed for"), expect.stringContaining("has been cancelled")]);
+    expect(texts.map((item) => item.textMessage.text).slice(2)).toEqual([expect.stringContaining("is confirmed."), expect.stringContaining("has been cancelled")]);
     await supabase.db.query("update business_notification_settings set send_sms = false");
     expect(await add(13)).toMatchObject({ emailSent: false, smsSent: false, whatsAppSent: false });
     expect((await supabase.db.query("select 1 from sms_log")).rows).toHaveLength(4);

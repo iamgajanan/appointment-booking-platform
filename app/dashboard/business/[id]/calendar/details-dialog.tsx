@@ -40,7 +40,7 @@ function BlockDetails({ block, businessId, timezone, staff, onChanged }: Shared 
   const { saving, notice, run } = useAction(onChanged);
   return (
     <>
-      <p className="mb-5 text-sm">{formatDateTime(block.start_at, timezone)} – {formatTime(block.end_at, timezone)}{staff.length > 0 && ` · ${block.staff_id ? staff.find((member) => member.id === block.staff_id)?.name ?? "Hidden team member" : "Everyone"}`}</p>
+      <p className="mb-5 text-sm">{formatDateTime(block.start_at, timezone)} – {formatTime(block.end_at, timezone)}{staff.length > 1 && ` · ${block.staff_id ? staff.find((member) => member.id === block.staff_id)?.name ?? "Hidden team member" : "Everyone"}`}</p>
       <Notice notice={notice} />
       <button type="button" disabled={saving} onClick={() => run(() => sendJson(`/api/businesses/${businessId}/blocks/${block.id}`, "DELETE"), "Time unblocked. Customers can book it again.")} className={primaryButton}>Unblock this time</button>
     </>
