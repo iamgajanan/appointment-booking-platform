@@ -715,7 +715,7 @@ describe("POST /api/bot/whatsapp", () => {
     const times = await ask("times", { date: day });
     expect(times.freeTimes).toContain("10:00");
     expect(await ask("book", { ...booking, reason: " " })).toMatchObject({ ok: false });
-    expect(await ask("book", booking)).toMatchObject({ ok: true, message: `Booked at ${BUSINESS.name}`, time: expect.stringMatching(/10:00/) });
+    expect(await ask("book", booking)).toMatchObject({ ok: true, message: `Booked at ${BUSINESS.name}`, say: expect.stringMatching(/^Hi Asha Rao,\n\nYour appointment at \*.+\* is confirmed\.\n\nWhen: .+10:00 am\nWhat: Bad headache since Monday\n/) });
     const { rows } = await supabase.db.query("select customer_name, customer_phone, reason, source, service_id, start_at from appointments");
     expect(rows).toEqual([{ customer_name: "Asha Rao", customer_phone: `+${PATIENT}`, reason: booking.reason, source: "whatsapp", service_id: null, start_at: new Date(indiaTime(day, "10:00")) }]);
     expect(sendOwnerEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ownerEmail: OWNER.email, change: "booked", via: "whatsapp", serviceName: booking.reason }));
@@ -763,7 +763,7 @@ describe("POST /api/bot/whatsapp", () => {
       expect(await ask(action, { appointmentId: "x", date: day, time: "11:00" })).toMatchObject({ ok: false });
     }
     expect(await ask("move", { appointmentId, date: day, time: "20:00" })).toMatchObject({ ok: false, nearestFreeTimes: expect.any(Array) });
-    expect(await ask("move", { appointmentId, date: day, time: "11:00" })).toMatchObject({ ok: true, message: "Moved", time: expect.stringMatching(/11:00/) });
+    expect(await ask("move", { appointmentId, date: day, time: "11:00" })).toMatchObject({ ok: true, message: "Changed", say: expect.stringMatching(/moved to a new time[^]+11:00/) });
     expect(sendOwnerEmail).toHaveBeenLastCalledWith(expect.objectContaining({ change: "rescheduled", via: "whatsapp", serviceName: booking.reason }));
     expect(await ask("cancel", { appointmentId })).toMatchObject({ ok: true, message: "Cancelled" });
     expect((await ask("list")).appointments).toEqual([]);
@@ -1075,6 +1075,53 @@ describe("a business with several doctors", () => {
     expect(await ask("book", { ...booking, reason: "Toothache" }, "918888877777")).toMatchObject({ ok: true, message: expect.stringContaining("Dr Ravi") });
     const { appointments } = await ask("list");
     expect(appointments).toMatchObject([{ reason: "Toothache", with: "Dr Asha Rao" }]);
-    expect(await ask("move", { appointmentId: appointments[0].appointmentId, date: day, time: "11:00" })).toMatchObject({ ok: true, message: "Moved. It is with Dr Asha Rao" });
+    expect(await ask("move", { appointmentId: appointments[0].appointmentId, date: day, time: "11:00" })).toMatchObject({ ok: true, message: "Changed. It is with Dr Asha Rao" });
+  });
+
+  describe("when WhatsApp customers change their mind", () => {
+    let ask: (action: string, body?: object, phone?: string) => Promise<Record<string, unknown> & { appointments?: Record<string, string>[] }>;
+    const wish = { date: day, time: "10:00", name: "Meena", reason: "Toothache" };
+    const who = async () => (await supabase.db.query<{ name: string; start_at: Date }>("select s.name, a.start_at from appointments a join staff s on s.id = a.staff_id where a.status = 'confirmed'")).rows;
+
+    beforeEach(async () => {
+      await signIn(ADMIN);
+      const { key } = await (await createBotKey()).json();
+      await supabase.db.query("update businesses set plan = 'ai', whatsapp_enabled = true, whatsapp_instance = 'asha-clinic' where id = $1", [BUSINESS.id]);
+      await signIn(OWNER);
+      ask = async (action, body = {}, phone = "919876543210") => (await askBot(new Request("http://localhost/", {
+        method: "POST", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify({ action, instance: "asha-clinic", customerPhone: phone, ...body }),
+      }))).json();
+    });
+
+    it.each(["with Dr Ravi", "Ravi", "Toothache with Ravi"])("changes only the person when asked with %j, even at short notice", async (reason) => {
+      await ask("book", { ...wish, reason: "Toothache with Dr Asha" });
+      await supabase.db.query("update business_booking_settings set cancellation_notice_hours = 168 where business_id = $1", [BUSINESS.id]);
+      const { appointments, toChangeThePerson } = await ask("list");
+      expect(toChangeThePerson).toContain("Dr Ravi");
+      const { appointmentId, currentDate: date, currentTime: time } = appointments![0];
+      // Without a name, it says how instead of calling its own time taken.
+      expect(await ask("move", { appointmentId, date, time })).toMatchObject({ ok: false, message: expect.stringMatching(/already at that time with Dr Asha Rao.+"with <full name>"/) });
+      expect(await ask("move", { appointmentId, date, time, reason })).toMatchObject({ ok: true, say: expect.stringMatching(/has been updated[^]+with Dr Ravi/) });
+      expect(await who()).toEqual([{ name: "Dr Ravi", start_at: new Date(ten) }]);
+      // Another time still needs notice.
+      expect(await ask("move", { appointmentId, date, time: "12:00" })).toMatchObject({ ok: false, message: expect.stringContaining("too close") });
+    });
+
+    it("moves an unevenly timed booking to someone else, but not to someone busy", async () => {
+      const startAt = indiaTime(day, "10:10");
+      const { appointment } = await (await addAppointment(send({ customerName: "Meena", customerPhone: "9876543210", serviceId: SERVICE.id, startAt, staffId: asha }), params)).json();
+      const change = () => ask("move", { appointmentId: appointment.id, date: day, time: "10:10", reason: "with Dr Ravi" });
+      await ask("book", { ...wish, reason: "Toothache with Dr Ravi" }, "918888877777");
+      expect(await change()).toMatchObject({ ok: false, message: expect.stringContaining("not free with Dr Ravi") });
+      await supabase.db.query("update appointments set status = 'cancelled' where id <> $1", [appointment.id]);
+      expect(await change()).toMatchObject({ ok: true });
+    });
+
+    it("does not book again when the customer only wants another person", async () => {
+      await ask("book", wish);
+      expect(await ask("book", { ...wish, reason: "Toothache with Ravi" })).toMatchObject({ ok: false, message: expect.stringContaining('the reason "with Dr Ravi"') });
+      expect(await who()).toHaveLength(1);
+    });
+
   });
 });

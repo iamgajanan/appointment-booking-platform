@@ -95,7 +95,7 @@ export default function BookingAvailabilityClient({ business, services, staff, s
     <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-14">
       <header className="px-1">
         <h1 className="text-4xl leading-none font-bold tracking-[-0.02em] sm:text-5xl">{business.name}</h1>
-        <p className="mt-3 text-muted-foreground">{describeCategory(business.category)}. Choose a time and you are booked, no account needed.</p>
+        <p className="mt-3 text-muted-foreground">{describeCategory(business.category)}. {staff.length === 1 ? `Appointments are with ${staff[0].name}. ` : ""}Choose a time and you are booked, no account needed.</p>
       </header>
 
       <section className={`${cardClass} mt-7`}>
@@ -108,7 +108,7 @@ export default function BookingAvailabilityClient({ business, services, staff, s
 
         <div className="grid gap-5 sm:grid-cols-2">
           <label className={labelClass}>Choose service<select value={serviceId} onChange={(event) => setServiceId(event.target.value)} className={inputClass}>{services.length === 0 ? <option value="">Default appointment</option> : services.map((service) => <option key={service.id} value={service.id}>{service.name}{Number(service.price) > 0 ? ` · ₹${Number(service.price).toLocaleString("en-IN")}` : ""}</option>)}</select></label>
-          {staff.length > 0 && <label className={labelClass}>Choose {staffWord}<select value={staffId} onChange={(event) => setStaffId(event.target.value)} className={inputClass}><option value="">Anyone available</option>{staff.map((member) => <option key={member.id} value={member.id}>{member.name}{member.role ? ` · ${member.role}` : ""}</option>)}</select></label>}
+          {staff.length > 1 && <label className={labelClass}>Choose {staffWord}<select value={staffId} onChange={(event) => setStaffId(event.target.value)} className={inputClass}><option value="">Anyone available</option>{staff.map((member) => <option key={member.id} value={member.id}>{member.name}{member.role ? ` · ${member.role}` : ""}</option>)}</select></label>}
           <label className={labelClass}>Choose date<input type="date" min={today} value={date} onChange={(event) => setDate(event.target.value)} className={inputClass} /></label>
         </div>
         <div role="group" aria-label="Next two weeks" className="-mx-5 mt-4 flex gap-2 overflow-x-auto px-5 py-1 sm:-mx-6 sm:px-6">

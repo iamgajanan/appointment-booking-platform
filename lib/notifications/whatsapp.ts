@@ -21,9 +21,11 @@ type Notice = {
   request?: Request;
 };
 
-const INTROS: Record<string, string> = {
+/** What happened to the appointment. WhatsApp and SMS use the same words. */
+export const INTROS: Record<string, string> = {
   confirmed: "is confirmed",
   rescheduled: "has been moved to a new time",
+  updated: "has been updated",
   cancelled: "has been cancelled",
   reminder: "is coming up",
   "in-an-hour": "is in about 1 hour",
@@ -38,6 +40,14 @@ export function greetingName(value: string) {
   return name.length <= 60 && /^(?:[\p{L}\p{M}\s'’-]|\.(?=\s|$))+$/u.test(name) ? name : null;
 }
 
+/** When and what, one per line, the same on WhatsApp and by SMS. */
+export function describeDetails({ business, serviceName, startAt, status }: Pick<Notice, "business" | "serviceName" | "startAt" | "status">) {
+  return [
+    `${status === "cancelled" ? "It was for" : "When"}: ${formatDateTime(startAt, business.timezone || "Asia/Kolkata")}`,
+    ...(serviceName ? [`What: ${plain(serviceName)}`] : []),
+  ];
+}
+
 export function describeNotice({ business, customerName, serviceName, startAt, status }: Omit<Notice, "customerPhone" | "request">) {
   const name = greetingName(customerName);
   return [
@@ -45,8 +55,7 @@ export function describeNotice({ business, customerName, serviceName, startAt, s
     "",
     `Your appointment at *${plain(business.name)}* ${INTROS[status]}.`,
     "",
-    `${status === "cancelled" ? "It was for" : "When"}: ${formatDateTime(startAt, business.timezone || "Asia/Kolkata")}`,
-    ...(serviceName ? [`What: ${plain(serviceName)}`] : []),
+    ...describeDetails({ business, serviceName, startAt, status }),
     "",
     status === "cancelled" ? "Reply here to book another time." : "To change or cancel it, reply here.",
     "Reply STOP for no more updates.",

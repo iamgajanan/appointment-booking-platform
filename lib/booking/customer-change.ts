@@ -21,18 +21,22 @@ type Change = {
   managed: NonNullable<Awaited<ReturnType<typeof loadManagedAppointment>>>;
   /** Null cancels the appointment. */
   newStart: Date | null;
+  /** Who it should be with from now on. Left out, the same person. */
+  newStaffId?: string;
   via: "website" | "whatsapp";
   request: Request;
 };
 type Changed = { start_at: string; end_at: string; status: string };
 
 /** Moves or cancels an appointment for its customer, under the business's rules, and tells both sides. */
-export async function changeForCustomer({ supabase, managed, newStart, via, request }: Change): Promise<{ appointment: Changed; serviceName: string | null; staffName: string | null } | { error: string; status: number }> {
+export async function changeForCustomer({ supabase, managed, newStart, newStaffId, via, request }: Change): Promise<{ appointment: Changed; serviceName: string | null; staffName: string | null } | { error: string; status: number }> {
   const { appointment, business, timezone } = managed;
-  const block = getChangeBlock(appointment, managed.noticeHours);
+  // Seeing someone else at the same time costs the business nothing, so that needs no notice.
+  const sameTime = newStart?.getTime() === Date.parse(appointment.start_at);
+  const block = getChangeBlock(appointment, sameTime ? 0 : managed.noticeHours);
   if (block) return { error: BLOCK_MESSAGES[block], status: 409 };
 
-  let staffId = appointment.staff_id as string | null;
+  let staffId = newStaffId ?? (appointment.staff_id as string | null);
   const staff = newStart ? await loadActiveStaff(supabase, business.id) : [];
   if (newStart && !staff.some((member) => member.id === staffId)) staffId = null;
   if (newStart && !staffId && staff.length) {
@@ -43,7 +47,7 @@ export async function changeForCustomer({ supabase, managed, newStart, via, requ
   }
 
   const changes = newStart
-    ? { start_at: newStart.toISOString(), end_at: new Date(newStart.getTime() + managed.durationMinutes * 60_000).toISOString(), staff_id: staffId }
+    ? { start_at: newStart.toISOString(), end_at: sameTime ? appointment.end_at : new Date(newStart.getTime() + managed.durationMinutes * 60_000).toISOString(), staff_id: staffId }
     : { status: "cancelled" };
 
   // Matching the old time and status stops two tabs, or the business, changing it at the same moment.
@@ -68,11 +72,11 @@ export async function changeForCustomer({ supabase, managed, newStart, via, requ
   }
   if (!updated) return { error: "This appointment has just been changed. Reload the page to see it", status: 409 };
 
-  if (newStart) await resetReminder(supabase, updated);
+  if (newStart && !sameTime) await resetReminder(supabase, updated);
 
   const staffName = updated.staff_id === appointment.staff_id ? managed.staffName : await loadStaffName(supabase, updated.staff_id);
   const serviceName = describeVisit(managed.what, staffName);
-  const change = newStart ? "rescheduled" : "cancelled";
+  const change = newStart ? (sameTime ? "updated" : "rescheduled") : "cancelled";
   const [settings, { data: owner }] = await Promise.all([loadSettings(supabase, business.id), supabase.auth.admin.getUserById(business.owner_id)]);
   await Promise.all([
     sendOwnerChangeEmail({ ownerEmail: owner.user?.email, businessName: business.name, customerName: appointment.customer_name, serviceName, timezone, change, via, startAt: updated.start_at, previousStartAt: appointment.start_at }),
