@@ -325,3 +325,28 @@ test("a doctor signs in, works through their day and takes a break", async ({ pa
   await doctor.goto(`${base}/team`);
   await expect(doctor.getByRole("heading", { name: "Page not found" })).toBeVisible();
 });
+
+test("the dashboard fits monitors, laptops and phones", async ({ page, request }) => {
+  await signIn(page);
+  for (const [width, height, sideways] of [[2560, 1300, 0.8], [1860, 900, 0.8], [1220, 560, 0.7], [390, 800, 0.85]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`${base}/calendar`);
+    const calendar = page.getByRole("button", { name: /^Mon/ }).locator("xpath=ancestor::div[contains(@class, 'overflow-auto')]");
+    const box = (await calendar.boundingBox())!;
+    expect(box.width / width, `calendar at ${width}`).toBeGreaterThan(sideways);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `page at ${width}`).toBeLessThanOrEqual(width);
+    // On a phone the arrows and the choice of view share one row.
+    if (width === 390) {
+      const [arrows, views] = [(await page.getByRole("button", { name: "Today" }).boundingBox())!, (await page.getByRole("group", { name: "View" }).boundingBox())!];
+      expect(views.y).toBeLessThan(arrows.y + arrows.height);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/fit-phone.png` });
+    }
+    // On a laptop the whole calendar and the whole menu are on the screen.
+    if (width === 1220) {
+      expect(box.y + box.height).toBeLessThanOrEqual(height);
+      await expect(page.getByRole("link", { name: "Notifications" })).toBeInViewport({ ratio: 1 });
+    }
+  }
+  const icon = await page.locator('link[rel="icon"]').first().getAttribute("href");
+  expect((await request.get(icon!)).status()).toBe(200);
+});

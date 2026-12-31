@@ -25,7 +25,7 @@ type Props = {
   children: React.ReactNode;
 };
 
-const linkClass = "flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors";
+const linkClass = "flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors lg:short:min-h-8";
 
 /** The frame around the dashboard and the admin area: a menu on the left, or behind a button on phones. */
 export function AppShell({ base, sections, menuName, title, top, extraLinks = [], email, notice, children }: Props) {
@@ -45,9 +45,9 @@ export function AppShell({ base, sections, menuName, title, top, extraLinks = []
   // Shown twice: beside the page on large screens, and in the menu on phones.
   const navigation = (
     <div className="flex h-full flex-col">
-      <Link href={base} className={cn(brandClass, "mb-6 px-3 max-lg:hidden")}><BrandMark /> appointly</Link>
+      <Link href={base} className={cn(brandClass, "mb-6 px-3 max-lg:hidden lg:short:mb-3")}><BrandMark /> appointly</Link>
       {top?.(current.path)}
-      <nav aria-label={menuName} className="grid gap-5">
+      <nav aria-label={menuName} className="grid gap-5 lg:short:gap-2.5">
         {groups.map((group) => (
           <div key={group} className="grid gap-0.5">
             <p className="px-3 pb-1 text-xs text-muted-foreground">{group}</p>
@@ -69,7 +69,7 @@ export function AppShell({ base, sections, menuName, title, top, extraLinks = []
           </div>
         ))}
       </nav>
-      <div className="mt-auto pt-6">
+      <div className="mt-auto pt-6 lg:short:pt-2">
         {extraLinks.map((link) => <Link key={link.href} href={link.href} className={cn(linkClass, "hover:bg-muted")}><link.icon aria-hidden size={20} /> {link.label}</Link>)}
         <button type="button" onClick={signOut} className={cn(linkClass, "w-full hover:bg-muted")}>
           <SignOut aria-hidden size={20} /> Sign out
@@ -80,8 +80,8 @@ export function AppShell({ base, sections, menuName, title, top, extraLinks = []
   );
 
   return (
-    <div className="min-h-dvh lg:pl-64">
-      <aside className="fixed inset-y-0 left-0 hidden w-64 overflow-y-auto border-r border-border bg-card px-4 py-6 lg:block">{navigation}</aside>
+    <div data-app className="min-h-dvh lg:pl-64">
+      <aside className="fixed inset-y-0 left-0 hidden w-64 overflow-y-auto border-r [scrollbar-width:thin] border-border bg-card px-4 py-6 lg:block lg:short:py-4">{navigation}</aside>
 
       <div className="sticky top-0 z-40 flex items-center gap-3 border-b border-border bg-card px-3 py-2 lg:hidden">
         <button type="button" aria-label="Open menu" onClick={() => menu.current?.showModal()} className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-muted"><List aria-hidden size={24} /></button>
@@ -99,7 +99,7 @@ export function AppShell({ base, sections, menuName, title, top, extraLinks = []
         </div>
       </dialog>
 
-      <main className="mx-auto w-full max-w-6xl px-4 pt-6 pb-28 sm:px-6 sm:pt-8 lg:px-10 lg:pb-12">
+      <main className="mx-auto w-full max-w-[120rem] px-4 pt-6 pb-28 sm:px-6 sm:pt-8 lg:px-8 lg:pb-12 2xl:px-10">
         {notice}
         <div key={pathname} className="page-enter">{children}</div>
       </main>

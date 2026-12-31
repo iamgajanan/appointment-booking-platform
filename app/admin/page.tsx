@@ -71,7 +71,7 @@ export default async function AdminDashboardPage() {
         <MonthBars title="Bookings made by month" unit={["booking", "bookings"]} months={numbers.months.map(({ month, bookings: value }) => ({ month, value }))} />
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] 2xl:grid-cols-2">
         <section aria-labelledby="attention" className={cardClass}>
           <h2 id="attention" className="text-xl font-semibold">Needs your attention</h2>
           {attention.length === 0 ? <p className={`mt-2 text-sm ${mutedText}`}>Nothing right now. Everyone is paid up, signed in and taking bookings.</p> : (
@@ -82,7 +82,7 @@ export default async function AdminDashboardPage() {
             </ul>
           )}
         </section>
-        <div className="grid gap-5">
+        <div className="grid gap-5 2xl:grid-cols-2">
           <section aria-labelledby="plans" className={cardClass}>
             <h2 id="plans" className="text-xl font-semibold">Clients by plan</h2>
             <dl className="mt-3 grid gap-2 text-sm">

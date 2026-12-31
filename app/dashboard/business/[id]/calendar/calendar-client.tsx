@@ -132,21 +132,20 @@ export default function CalendarClient({ businessId, timezone, initialNow, initi
 
   return (
     <>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-bold tracking-[-0.02em] sm:text-4xl">{title}</h1>
-        <button type="button" onClick={addFromToolbar} className={`${primaryButton} flex items-center gap-2`}><Plus aria-hidden weight="bold" /> Add</button>
-      </div>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+      {/* One row on computers. On phones the title and Add come first, and the rest goes below. */}
+      <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-3 sm:gap-x-4 max-lg:justify-between">
+        <h1 className="min-w-0 text-3xl font-bold tracking-[-0.02em] max-lg:basis-[calc(100%-7.5rem)] sm:text-4xl lg:mr-auto">{title}</h1>
+        <div className="flex items-center gap-1.5 sm:gap-2 max-lg:order-1">
           <button type="button" aria-label={`Previous ${view}`} onClick={() => step(-1)} className={iconButton}><CaretLeft aria-hidden /></button>
           <button type="button" aria-label={`Next ${view}`} onClick={() => step(1)} className={iconButton}><CaretRight aria-hidden /></button>
-          <button type="button" onClick={() => show(view, today)} className={secondaryButton}>Today</button>
+          <button type="button" onClick={() => show(view, today)} className={`${secondaryButton} max-sm:px-2.5`}>Today</button>
         </div>
-        <div role="group" aria-label="View" className="flex rounded-lg border border-input bg-card p-1">
+        <div role="group" aria-label="View" className="flex rounded-lg border border-input bg-card p-1 max-lg:order-1">
           {(Object.keys(VIEWS) as View[]).map((key) => (
-            <button key={key} type="button" aria-pressed={view === key} onClick={() => show(key, date)} className={`min-h-9 rounded-md px-3.5 text-sm font-semibold transition-colors ${view === key ? "bg-foreground text-white" : "text-muted-foreground hover:text-foreground"}`}>{VIEWS[key]}</button>
+            <button key={key} type="button" aria-pressed={view === key} onClick={() => show(key, date)} className={`min-h-9 rounded-md px-1.5 sm:px-3.5 text-sm font-semibold transition-colors ${view === key ? "bg-foreground text-white" : "text-muted-foreground hover:text-foreground"}`}>{VIEWS[key]}</button>
           ))}
         </div>
+        <button type="button" onClick={addFromToolbar} className={`${primaryButton} flex items-center gap-2`}><Plus aria-hidden weight="bold" /> Add</button>
       </div>
       {staff.length > 1 && (
         <div role="group" aria-label="Show calendar of" className="mb-4 flex gap-2 overflow-x-auto pb-1">

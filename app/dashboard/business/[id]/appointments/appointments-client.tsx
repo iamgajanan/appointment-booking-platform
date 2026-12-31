@@ -73,7 +73,7 @@ export default function AppointmentsClient({ business, staff, initialAppointment
       </div>
 
       {visible.length === 0 ? <EmptyState title="No appointments here">Bookings that match will appear on this page.</EmptyState> : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {visible.map((item) => {
             const open = item.status !== "cancelled" && item.status !== "completed";
             const started = Date.parse(item.start_at) <= now;

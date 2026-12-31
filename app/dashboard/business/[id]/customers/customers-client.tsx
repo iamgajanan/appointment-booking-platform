@@ -27,7 +27,7 @@ export default function CustomersClient({ business, customers }: Props) {
       <PageHeader title="Customers" description={`${customers.length} ${customers.length === 1 ? "customer has" : "customers have"} booked with you.`} />
       <input type="search" aria-label="Search customers" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, phone, email or service" className={`${inputClass} mb-5`} />
       {visible.length === 0 ? <EmptyState title="No customers found">Customers appear here after they book.</EmptyState> : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4">
           {visible.map((customer) => (
             <article key={`${customer.email}-${customer.phone}-${customer.name}`} className={`${cardClass} flex flex-col`}>
               <h2 className="text-xl font-semibold">{customer.name}</h2>

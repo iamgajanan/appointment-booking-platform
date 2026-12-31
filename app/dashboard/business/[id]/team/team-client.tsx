@@ -117,7 +117,7 @@ export default function TeamClient({ businessId, word, example, initialStaff, in
       {!form && !loginFor && <Notice notice={notice} />}
 
       {staff.length === 0 ? <EmptyState title="Nobody here yet">Add the owner&apos;s name in Business profile, then add everyone else customers can choose.</EmptyState> : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4">
           {staff.map((member) => (
             <article key={member.id} className={`${cardClass} flex flex-col`}>
               <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-semibold">{member.name}</h2><span className="flex gap-1.5">{member.is_owner && <Badge variant="secondary">Owner</Badge>}{!member.is_active && <Badge variant="warning">Hidden</Badge>}</span></div>

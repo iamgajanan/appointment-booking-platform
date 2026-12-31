@@ -4,7 +4,13 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/anek-latin";
 
+/* Laptops whose browser window is not very tall. */
+@custom-variant short (@media (max-height: 760px) and (pointer: fine));
+
 @theme inline {
+  /* Small text never shrinks below these, even where the whole app is a little smaller. */
+  --text-xs: max(.75rem, 11.5px);
+  --text-sm: max(.875rem, 13px);
   --font-sans: "Geist Variable", system-ui, sans-serif;
   --font-heading: "Anek Latin Variable", "Geist Variable", system-ui, sans-serif;
   --color-background: var(--background);
@@ -51,6 +57,11 @@
 
 @layer base {
   html { scroll-behavior: smooth; }
+  /* The signed-in app fits its screen: denser on laptops, larger on very big monitors. Touch screens keep the full size. */
+  @media (min-width: 1024px) and (max-width: 1439px) and (pointer: fine), (min-width: 1024px) and (max-height: 760px) and (pointer: fine) {
+    html:has([data-app]) { font-size: 90.625%; }
+  }
+  @media (min-width: 2400px) and (min-height: 1100px) { html:has([data-app]) { font-size: 112.5%; } }
   body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); }
   h1, h2, h3 { font-family: var(--font-heading); text-wrap: balance; }
   /* Preflight leaves buttons with the default arrow cursor. */

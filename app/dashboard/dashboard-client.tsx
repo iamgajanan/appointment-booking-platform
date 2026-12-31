@@ -17,9 +17,9 @@ export default function DashboardClient({ email }: { email: string }) {
   }
 
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <main data-app className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border bg-card">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4 lg:px-10">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4 lg:px-10">
           <span className={brandClass}><BrandMark /> appointly</span>
           <div className="flex items-center gap-3">
             <span className={`hidden text-sm sm:inline ${mutedText}`}>{email}</span>
@@ -27,7 +27,7 @@ export default function DashboardClient({ email }: { email: string }) {
           </div>
         </div>
       </header>
-      <section className="mx-auto max-w-6xl px-6 py-10 lg:px-10">
+      <section className="mx-auto max-w-7xl px-6 py-10 lg:px-10">
         <h1 className="mb-6 text-3xl font-semibold tracking-[-1px]">Your business</h1>
         <EmptyState title="No business yet">Email <a className="underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> and we will set yours up.</EmptyState>
       </section>

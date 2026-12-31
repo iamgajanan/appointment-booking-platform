@@ -80,7 +80,7 @@ export default function TimeGrid({ days, chosen, today, nowMinutes, staff, showS
   }, []);
 
   return (
-    <div ref={scroller} className="max-h-[68dvh] overflow-auto rounded-xl border border-border bg-card">
+    <div ref={scroller} className={`max-h-[68dvh] overflow-auto rounded-xl border border-border bg-card [scrollbar-width:thin] ${days.length > 1 ? "lg:max-h-[max(20rem,calc(100dvh-12rem))]" : "lg:max-h-[max(20rem,calc(100dvh-18rem))]"}`}>
       <div className={`grid ${days.length > 1 ? "min-w-[820px] grid-cols-[56px_repeat(7,1fr)]" : "grid-cols-[56px_1fr]"}`}>
         <div className="sticky left-0 top-0 z-30 border-b border-r border-border bg-card" />
         {days.map((day) => (
@@ -116,7 +116,7 @@ export default function TimeGrid({ days, chosen, today, nowMinutes, staff, showS
               </button>
             ))}
             {inLanes(day.appointments).map(({ item, from, to, left, width }) => (
-              <button key={item.id} type="button" onClick={() => onSelect({ appointment: item })} className={`absolute overflow-hidden rounded-md border-l-4 px-2 py-0.5 text-left text-xs leading-4 hover:brightness-95 ${(item.status === "completed" ? COMPLETED_COLOR : personColor(staff, item.staff_id)).entry}`} style={{ left, width, top: top(from) - offset + 1, height: Math.max(20, top(to - from) - 2) }}>
+              <button key={item.id} type="button" onClick={() => onSelect({ appointment: item })} className={`absolute overflow-hidden rounded-md border-l-4 px-2 py-0.5 text-left text-[12px] leading-[16px] hover:brightness-95 ${(item.status === "completed" ? COMPLETED_COLOR : personColor(staff, item.staff_id)).entry}`} style={{ left, width, top: top(from) - offset + 1, height: Math.max(20, top(to - from) - 2) }}>
                 <strong className="block truncate">{item.customer_name}</strong>
                 <span className="block truncate">{formatMinutes(from)} · {showStaff && item.staff_name ? `${item.staff_name} · ` : ""}{item.service_name}</span>
               </button>

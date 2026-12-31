@@ -14,9 +14,9 @@ export function MonthBars({ title, months, unit }: Props) {
           return (
             <li key={month} title={`${name}: ${value} ${unit[value === 1 ? 0 : 1]}`} className="group grid justify-items-center gap-1.5 text-center">
               <span className="sr-only">{name}: {value} {unit[value === 1 ? 0 : 1]}</span>
-              <span aria-hidden className="flex h-36 w-full flex-col items-center justify-end border-b border-input">
+              <span aria-hidden className="flex h-36 2xl:h-48 w-full flex-col items-center justify-end border-b border-input">
                 <span className="mb-1 text-sm font-semibold tabular-nums">{value}</span>
-                <span className="w-full max-w-9 rounded-t bg-primary transition-colors group-hover:bg-accent-foreground" style={{ height: value ? `${Math.max(3, (value / most) * 78)}%` : 0 }} />
+                <span className="w-full max-w-9 2xl:max-w-14 rounded-t bg-primary transition-colors group-hover:bg-accent-foreground" style={{ height: value ? `${Math.max(3, (value / most) * 78)}%` : 0 }} />
               </span>
               <span aria-hidden className={`text-xs ${index === months.length - 1 ? "font-semibold" : "text-muted-foreground"}`}>{formatDay(`${month}-01`, { month: "short" })}</span>
             </li>
