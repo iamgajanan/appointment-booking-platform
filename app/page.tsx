@@ -81,6 +81,15 @@ export default function Home() {
         </div>
       </section>
 
+      <section id="tour" className={cn(wrap, "pt-20 sm:pt-28")}>
+        <h2 className={heading}>See it in one minute</h2>
+        <p className="mt-4 text-lg text-muted-foreground">A booking on WhatsApp, the reminders, and a doctor&apos;s day. The names are samples.</p>
+        <video controls playsInline preload="none" poster="/tour.jpg" width={1600} height={900} aria-label="Tour of Appointly" className="mt-8 aspect-video h-auto w-full rounded-xl border border-border bg-accent-foreground">
+          <source src="/tour.mp4" type="video/mp4" />
+          <track kind="captions" src="/tour.vtt" srcLang="en" label="English" />
+        </video>
+      </section>
+
       <section id="pricing" className={cn(wrap, "py-20 sm:py-28")}>
         <h2 className={heading}>One monthly price</h2>
         <p className="mt-4 max-w-xl leading-relaxed text-muted-foreground">No commission and no charge per booking. Pay yearly and get two months free.</p>

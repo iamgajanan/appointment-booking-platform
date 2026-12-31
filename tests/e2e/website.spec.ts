@@ -16,6 +16,19 @@ test("a visitor picks a plan and asks for a call, and an admin activates them", 
     await page.setViewportSize({ width: 390, height: 844 });
   }
   if (process.env.SHOTS) await page.locator("#pricing").screenshot({ path: `${process.env.SHOTS}/pricing.png` });
+  // The tour loads only when someone plays it.
+  const tour = page.getByLabel("Tour of Appointly");
+  expect(await tour.evaluate((video: HTMLVideoElement) => video.readyState)).toBe(0);
+  for (const [file, type] of [["mp4", "video/mp4"], ["vtt", "text/vtt"], ["jpg", "image/jpeg"]]) {
+    const response = await request.get(`/tour.${file}`);
+    expect([response.status(), response.headers()["content-type"]]).toEqual([200, expect.stringContaining(type)]);
+  }
+  // Playwright's own browser cannot play MP4; an installed Chrome can.
+  if (await tour.evaluate((video: HTMLVideoElement) => video.canPlayType('video/mp4; codecs="avc1.640028"') !== "")) {
+    expect(await tour.evaluate(async (video: HTMLVideoElement) => { video.muted = true; await video.play(); video.pause(); return Math.round(video.duration); })).toBe(71);
+  }
+  expect(await tour.evaluate((video: HTMLVideoElement) => video.textTracks.length)).toBe(1);
+  if (process.env.SHOTS) await page.locator("#tour").screenshot({ path: `${process.env.SHOTS}/tour.png` });
   await page.getByRole("link", { name: /Choose AI Agent/ }).click();
   await expect(page.getByRole("combobox", { name: /^Plan/ })).toHaveValue("ai");
   await expect(page.getByLabel("Website")).toBeHidden();
