@@ -3,7 +3,7 @@ import { reportFailure } from "@/lib/monitoring/report-failure";
 
 const DEFAULT_TIMEZONE = "Asia/Kolkata";
 /** Emails about an appointment that is still ahead offer a way to change it. */
-const CHANGEABLE_STATUSES = new Set(["pending", "confirmed", "rescheduled", "updated", "reminder"]);
+const CHANGEABLE_STATUSES = new Set(["pending", "confirmed", "rescheduled", "updated", "reminder", "delayed", "asking", "late"]);
 
 type AppointmentEmailInput = {
   customerName: string;
@@ -92,16 +92,24 @@ export async function sendAppointmentEmail(input: AppointmentEmailInput) {
   const customerName = escapeHtml(input.customerName);
   const businessName = escapeHtml(input.businessName);
   const serviceName = escapeHtml(input.serviceName || "Appointment");
-  const subject = `${input.businessName}: Appointment ${input.status.charAt(0).toUpperCase() + input.status.slice(1)} – ${shortTime(input.startAt, timezone)}`;
-  const intro = input.status === "reminder"
+  const label = { delayed: "Moved A Little", asking: "Needs A New Time", late: "Running Late" }[input.status] ?? input.status.charAt(0).toUpperCase() + input.status.slice(1);
+  const subject = `${input.businessName}: Appointment ${label} – ${shortTime(input.startAt, timezone)}`;
+  const intro = input.status === "delayed"
+    ? `Your appointment with <strong>${businessName}</strong> is <strong>a little later than planned</strong>. The new time is below.`
+    : input.status === "asking"
+    ? `Your appointment with <strong>${businessName}</strong> <strong>needs a new time</strong>. We are holding the time below for you. Please tell us if it suits you.`
+    : input.status === "late"
+    ? `<strong>${businessName}</strong> is <strong>running a little late</strong> today. Please come at the time below.`
+    : input.status === "reminder"
     ? `This is a reminder of your upcoming appointment with <strong>${businessName}</strong>.`
     : input.status === "rescheduled"
       ? `Your appointment with <strong>${businessName}</strong> has been <strong>rescheduled</strong>. The new time is below.`
       : input.status === "updated"
         ? `Your appointment with <strong>${businessName}</strong> has been <strong>updated</strong>. The time stays the same.`
         : `Your appointment with <strong>${businessName}</strong> is <strong>${escapeHtml(input.status)}</strong>.`;
+  const manageLabel = input.status === "asking" ? "Keep this time or choose another" : "Cancel or reschedule";
   const manageLink = input.manageUrl && CHANGEABLE_STATUSES.has(input.status)
-    ? `<p><a href="${escapeHtml(input.manageUrl)}" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#17211b;color:#ffffff;text-decoration:none"><strong>Cancel or reschedule</strong></a></p>
+    ? `<p><a href="${escapeHtml(input.manageUrl)}" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#17211b;color:#ffffff;text-decoration:none"><strong>${manageLabel}</strong></a></p>
       <p>Anyone with this link can change your appointment, so don't forward it.</p>`
     : "";
 

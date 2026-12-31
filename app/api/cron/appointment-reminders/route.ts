@@ -39,7 +39,7 @@ export async function GET(request: Request) {
   const until = new Date(now.getTime() + maximumReminderHours * 60 * 60 * 1000);
   const { data: appointments, error } = await supabase
     .from("appointments")
-    .select("id, business_id, service_id, staff_id, customer_name, customer_phone, customer_email, reason, start_at, end_at, status, created_at")
+    .select("id, business_id, service_id, staff_id, customer_name, customer_phone, customer_email, reason, start_at, end_at, status, created_at, expected_at")
     .in("status", ["pending", "confirmed"])
     .gte("start_at", now.toISOString())
     .lte("start_at", until.toISOString())

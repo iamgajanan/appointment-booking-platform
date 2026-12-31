@@ -15,13 +15,15 @@ export type OwnerAppointment = {
   start_at: string;
   end_at: string;
   status: string;
+  /** Closed because the customer did not come. */
+  no_show: boolean;
 };
 
 /** The database returns at most 1,000 rows, so the newest come first and the oldest are the ones left out. */
 export async function loadAppointments(supabase: Client, businessId: string, from?: string, to?: string): Promise<OwnerAppointment[]> {
   let query = supabase
     .from("appointments")
-    .select("id, service_id, staff_id, customer_name, customer_phone, customer_email, reason, source, start_at, end_at, status")
+    .select("id, service_id, staff_id, customer_name, customer_phone, customer_email, reason, source, start_at, end_at, status, no_show")
     .eq("business_id", businessId)
     .order("start_at", { ascending: false })
     .limit(1000);

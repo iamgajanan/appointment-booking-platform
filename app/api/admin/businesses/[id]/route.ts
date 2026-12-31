@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { isCalendarDate } from "@/lib/booking/availability";
+import { MAX_STAFF_NAME_LENGTH } from "@/lib/booking/staff";
 import { getPlatformAdmin } from "@/lib/auth/platform-admin";
 import { reportFailure } from "@/lib/monitoring/report-failure";
 import { includesWhatsApp, isPlan } from "@/lib/plans";
@@ -8,11 +10,17 @@ import { disconnectWhatsApp, isEvolutionConfigured, isManagedInstance, newInstan
 
 const MAX_INSTANCE_LENGTH = 100;
 
-type Body = { isActive?: unknown; plan?: unknown; instance?: unknown } | null;
+type Body = { isActive?: unknown; plan?: unknown; instance?: unknown; profile?: Record<string, unknown>; account?: Record<string, unknown> } | null;
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
-/** What to change: `{ isActive }` pauses or resumes, `{ plan, instance }` sets the plan. */
+/** What to change: `{ isActive }` pauses or resumes, `{ profile }` corrects the details, `{ plan, instance }` sets the plan. */
 function parseChanges(body: Body, currentInstance: string | null) {
   if (typeof body?.isActive === "boolean") return { is_active: body.isActive };
+  if (body?.profile) {
+    const [name, ownerName, category, phone] = [body.profile.name, body.profile.ownerName, body.profile.category, body.profile.phone].map(text);
+    if (!name || name.length > 120 || !ownerName || ownerName.length > MAX_STAFF_NAME_LENGTH || category.length > 120 || phone.length > 32) return null;
+    return { name, owner_name: ownerName, category: category || null, phone: phone || null };
+  }
   if (!isPlan(body?.plan)) return null;
   if (!includesWhatsApp(body.plan)) return { plan: body.plan, whatsapp_enabled: false, whatsapp_instance: null };
   const typed = String(body.instance ?? "").trim();
@@ -33,8 +41,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (loadError) throw loadError;
     if (!current) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    const changes = parseChanges(await request.json().catch(() => null), current.whatsapp_instance);
-    if (!changes) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+    const body: Body = await request.json().catch(() => null);
+    if (body?.account) {
+      const paidUntil = text(body.account.paidUntil) || null;
+      const note = text(body.account.note) || null;
+      if ((paidUntil && !isCalendarDate(paidUntil)) || (note && note.length > 1000)) return NextResponse.json({ error: "Enter a valid date, and at most 1,000 characters of notes" }, { status: 400 });
+      const { error } = await supabase.from("client_accounts").upsert({ business_id: id, paid_until: paidUntil, note, updated_at: new Date().toISOString() }, { onConflict: "business_id" });
+      if (error) throw error;
+      return NextResponse.json({ saved: true });
+    }
+    const changes = parseChanges(body, current.whatsapp_instance);
+    if (!changes) return NextResponse.json({ error: body?.profile ? "Enter a business name and the owner's name" : "Invalid request" }, { status: 400 });
 
     const { data, error } = await supabase
       .from("businesses")

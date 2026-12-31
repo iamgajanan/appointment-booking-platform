@@ -4,7 +4,7 @@ import { getBookingGuide, getBusinessType, matchService, mustPickService } from 
 import { MAX_NAME_LENGTH } from "@/lib/booking/customer";
 import { changeForCustomer } from "@/lib/booking/customer-change";
 import { loadDaySlots } from "@/lib/booking/day-slots";
-import { loadManagedAppointment } from "@/lib/booking/managed-appointment";
+import { agreeToNewTime, loadManagedAppointment } from "@/lib/booking/managed-appointment";
 import { describeVisit, findStaff, getStaffGuide, loadActiveStaff, loadStaffName, readChoice, type StaffMember } from "@/lib/booking/staff";
 import { addDays, formatDay, localToInstant, toTimeInput } from "@/lib/calendar/dates";
 import { formatDate, formatTime } from "@/lib/format";
@@ -221,7 +221,7 @@ async function chooseSlot(context: Context, options: TimesOptions & { time: stri
 async function loadUpcoming({ supabase, business, phone }: Pick<Context, "supabase" | "business" | "phone">) {
   const { data, error } = await supabase
     .from("appointments")
-    .select("id, customer_name, customer_phone, service_id, staff_id, reason, start_at")
+    .select("id, customer_name, customer_phone, service_id, staff_id, reason, start_at, awaiting_reply")
     .eq("business_id", business.id)
     .in("status", ["pending", "confirmed"])
     .gt("start_at", new Date().toISOString())
@@ -245,7 +245,7 @@ async function listAppointments(context: Context) {
   return answer({
     appointments: upcoming.map((item, index) => {
       const { date, minutes } = toLocal(item.start_at, business.timezone);
-      return { appointmentId: item.id, name: item.customer_name, reason: item.reason ?? "", ...(names[index] ? { with: names[index] } : {}), ...describeTime(item.start_at, business.timezone), currentDate: date, currentTime: toTimeInput(minutes) };
+      return { appointmentId: item.id, name: item.customer_name, reason: item.reason ?? "", ...(names[index] ? { with: names[index] } : {}), ...describeTime(item.start_at, business.timezone), currentDate: date, currentTime: toTimeInput(minutes), ...(item.awaiting_reply ? { waitsForAnswer: `The business moved this appointment to this time and asked the customer whether it suits them. If they say yes, use "move" with this appointmentId, currentDate and currentTime. If not, offer other free times` } : {}) };
     }),
     ...(upcoming.length && staff.length > 1 ? { toChangeThePerson: `Use "move" with the appointmentId, currentDate, currentTime, and the reason "with <full name>". Team: ${nameList(staff)}` } : {}),
   });
@@ -352,6 +352,7 @@ async function move(context: Context) {
   const time = text(body.time) || toTimeInput(before.minutes);
   const sameTime = date === before.date && time === toTimeInput(before.minutes);
   if (sameTime && (member ? member.id === appointment.staff_id : !staff.length)) {
+    if (await agreeToNewTime(supabase, appointment.id)) return answer({ message: "The customer agreed to the new time", say: say(business, appointment.customer_name, own.serviceName, appointment.start_at, "confirmed") });
     const others = staff.filter((item) => item.id !== appointment.staff_id);
     return refuse(`The appointment is already at that time${current ? ` with ${current.name}` : ""}. Nothing was changed.${others.length ? ` To change who it is with, send "move" again now with the same appointmentId, date and time, and the reason "with <full name>". Others: ${nameList(others)}` : ""}`);
   }

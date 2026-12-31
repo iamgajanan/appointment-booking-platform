@@ -35,7 +35,7 @@ export function smsNumber(phone: string | null | undefined, timezone: string | n
 /** The same facts as on WhatsApp. Symbols outside the basic SMS alphabet make a text cost more, so spaces are plain ones. */
 export function describeSms({ business, customerName, status, ...details }: Omit<Sms, "customerPhone" | "request">) {
   const name = greetingName(customerName);
-  return [`Hi${name ? ` ${name}` : ""}, your appointment at ${plain(business.name)} ${INTROS[status]}.`, ...describeDetails({ business, status, ...details })]
+  return [`Hi${name ? ` ${name}` : ""}, your appointment at ${plain(business.name)} ${INTROS[status]}.`, ...describeDetails({ business, status, ...details }), ...(status === "asking" ? ["Please call us if it does not suit you."] : [])]
     .map((line) => line.replace(/\s/g, " ")).join("\n");
 }
 

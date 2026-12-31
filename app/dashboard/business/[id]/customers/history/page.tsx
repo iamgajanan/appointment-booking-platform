@@ -25,7 +25,7 @@ export default async function CustomerHistoryPage({ params, searchParams }: { pa
           {appointments.map((item) => (
             <li key={item.id} className={`${cardClass} flex flex-col justify-between gap-3 sm:flex-row sm:items-center`}>
               <div><p className="text-sm font-semibold">{formatDateTime(item.start_at, timezone)} – {formatTime(item.end_at, timezone)}</p><p className={`mt-1 text-sm ${mutedText}`}>{describeVisit(item.service_name, item.staff_name)}</p></div>
-              <StatusBadge status={item.status} />
+              <StatusBadge status={item.status} noShow={item.no_show} />
             </li>
           ))}
         </ul>

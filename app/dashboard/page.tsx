@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isPlatformAdmin } from "@/lib/auth/platform-admin";
 import { LAST_BUSINESS_COOKIE } from "@/lib/dashboard/last-business";
+import { loadMemberships } from "@/lib/my-day/access";
 import { createClient } from "@/lib/supabase/server";
 import DashboardClient from "./dashboard-client";
 
@@ -22,6 +23,8 @@ export default async function DashboardPage() {
     redirect(`/dashboard/business/${(businesses.find((business) => business.id === last) ?? businesses[0]).id}`);
   }
   if (await isPlatformAdmin(user.id)) redirect("/admin");
+
+  if ((await loadMemberships(user.id)).length) redirect("/my-day");
 
   return <DashboardClient email={user.email ?? ""} />;
 }

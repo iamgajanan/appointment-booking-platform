@@ -3,7 +3,7 @@ import { ADMIN, BUSINESS, indiaDate, indiaTime, OTHER_BUSINESS, OWNER, SERVICE }
 import { SUPABASE_URL } from "./urls";
 
 const base = `/dashboard/business/${BUSINESS.id}`;
-const SCREENS = ["", "/calendar", "/appointments", "/customers", "/services", "/team", "/hours", "/whatsapp", "/notifications", "/settings"];
+const SCREENS = ["", "/my-day", "/calendar", "/appointments", "/customers", "/services", "/team", "/hours", "/whatsapp", "/notifications", "/settings"];
 
 test.beforeEach(async ({ request }) => {
   await request.post(`${SUPABASE_URL}/test/reset`);
@@ -270,4 +270,58 @@ test("an owner adds doctors, customers choose one, and both fit in the calendar"
   await page.getByRole("combobox", { name: /^With/ }).selectOption({ label: "Dr Asha Rao" });
   await page.getByRole("button", { name: "Save time" }).click();
   await expect(page.getByText(/Second Patient is moved to .*11:00.* with Dr Asha Rao/)).toBeVisible();
+});
+
+test("a doctor signs in, works through their day and takes a break", async ({ page, browser, request }) => {
+  await signIn(page);
+  await page.goto(`${base}/team`);
+  await page.getByRole("button", { name: "+ Add doctor" }).click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Dr Ravi");
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Give login" }).click();
+  await page.getByLabel("Email address").fill("ravi@example.com");
+  await page.getByRole("button", { name: "Send login link" }).click();
+  await expect(page.getByText("Signs in as ravi@example.com")).toBeVisible();
+  await page.goto(`${base}/my-day`);
+  await expect(page.getByRole("heading", { name: "Dr Ravi's day" })).toBeVisible();
+
+  const { rows } = { rows: await (await request.get(`${SUPABASE_URL}/test/links`)).json() };
+  const doctor = await (await browser.newContext()).newPage();
+  await doctor.goto(`/reset-password#token=${rows[0].token}&kind=${rows[0].kind}`);
+  await doctor.getByLabel("New password").fill("ravi-password");
+  await doctor.getByLabel("Confirm password").fill("ravi-password");
+  await doctor.getByRole("button", { name: /save password/i }).click();
+  await expect(doctor).toHaveURL(/\/my-day\//);
+  await expect(doctor.getByText("Nobody booked today")).toBeVisible();
+  const staffId = doctor.url().split("/").pop()!;
+
+  for (const [customerName, minutes] of [["First Patient", 10], ["Second Patient", 45]] as const) {
+    const startAt = new Date(Math.ceil(Date.now() / 60_000) * 60_000 + minutes * 60_000).toISOString();
+    const response = await page.request.post(`/api/businesses/${BUSINESS.id}/appointments`, { data: { customerName, customerPhone: "9876543210", serviceId: SERVICE.id, staffId, startAt, override: true } });
+    expect(response.status()).toBe(201);
+  }
+  await doctor.reload();
+  await doctor.getByRole("region", { name: "Next" }).getByRole("button", { name: "Start" }).click();
+  await expect(doctor.getByRole("region", { name: "Now" })).toContainText("First Patient");
+  if (process.env.SHOTS) await doctor.screenshot({ path: `${process.env.SHOTS}/my-day.png` });
+  await doctor.getByRole("button", { name: "Done" }).click();
+  await expect(doctor.getByRole("region", { name: "Next" })).toContainText("Second Patient");
+  await expect(doctor.getByText("Finished (1)")).toBeVisible();
+
+  await doctor.getByRole("button", { name: "Take a break" }).click();
+  await doctor.getByRole("button", { name: "60 min" }).click();
+  await doctor.getByRole("button", { name: "See who is affected" }).click();
+  await expect(doctor.getByRole("listitem").filter({ hasText: "Second Patient" }).last()).toBeVisible();
+  if (process.env.SHOTS) await doctor.screenshot({ path: `${process.env.SHOTS}/my-day-break.png` });
+  await doctor.getByRole("button", { name: "Confirm break" }).click();
+  await expect(doctor.getByText(/On a break until/)).toBeVisible();
+  await doctor.getByRole("button", { name: "I'm back" }).click();
+  await expect(doctor.getByRole("button", { name: "Take a break" })).toBeVisible();
+  await doctor.setViewportSize({ width: 390, height: 844 });
+  if (process.env.SHOTS) await doctor.screenshot({ path: `${process.env.SHOTS}/my-day-phone.png`, fullPage: true });
+  expect(await doctor.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  // Their login opens nothing else.
+  await doctor.goto(`${base}/team`);
+  await expect(doctor.getByRole("heading", { name: "Page not found" })).toBeVisible();
 });

@@ -11,7 +11,7 @@ const DEFAULT_REMINDER_HOURS = 24;
 export async function loadManagedAppointment(supabase: AdminClient, appointmentId: string) {
   const { data: appointment, error } = await supabase
     .from("appointments")
-    .select("id, business_id, service_id, staff_id, customer_name, customer_phone, customer_email, reason, start_at, end_at, status")
+    .select("id, business_id, service_id, staff_id, customer_name, customer_phone, customer_email, reason, start_at, end_at, status, moved_from, awaiting_reply")
     .eq("id", appointmentId)
     .maybeSingle();
   if (error) throw new Error("Unable to load the appointment");
@@ -37,8 +37,16 @@ export async function loadManagedAppointment(supabase: AdminClient, appointmentI
     /** With the person's name, when there is one. */
     serviceName: describeVisit(what, staffName),
     durationMinutes: (service.data?.duration_minutes ?? settings.data?.appointment_duration_minutes ?? 30) as number,
-    noticeHours: (settings.data?.cancellation_notice_hours ?? DEFAULT_NOTICE_HOURS) as number,
+    // The business moved it, so the customer needs no notice to change it.
+    noticeHours: appointment.moved_from ? 0 : (settings.data?.cancellation_notice_hours ?? DEFAULT_NOTICE_HOURS) as number,
   };
+}
+
+/** The customer agrees to the time the business moved them to. False when there was nothing to agree to. */
+export async function agreeToNewTime(supabase: AdminClient, appointmentId: string) {
+  const { data, error } = await supabase.from("appointments").update({ awaiting_reply: false }).eq("id", appointmentId).eq("awaiting_reply", true).in("status", ["pending", "confirmed"]).select("id").maybeSingle();
+  if (error) throw error;
+  return data !== null;
 }
 
 /**

@@ -1,7 +1,6 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { BUSINESS_TYPES } from "@/lib/booking/business-type";
 import { type Plan, PLAN_KEYS, PLANS } from "@/lib/plans";
 
@@ -47,7 +46,7 @@ export default function EnquiryForm({ initialPlan }: { initialPlan: Plan | "" })
       </label>
       <div hidden><label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label></div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button type="submit" disabled={state === "sending"} size="lg">{state === "sending" ? "Sending…" : "Request a call"}</Button>
+      <button type="submit" disabled={state === "sending"} className="auth-button">{state === "sending" ? "Sending…" : "Request a call"}</button>
     </form>
   );
 }

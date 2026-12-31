@@ -80,7 +80,7 @@ export default function AppointmentsClient({ business, staff, initialAppointment
             const saving = savingId === item.id;
             return (
               <article key={item.id} className={`${cardClass} flex flex-col`}>
-                <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-semibold">{item.customer_name}</h2><StatusBadge status={item.status} /></div>
+                <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-semibold">{item.customer_name}</h2><StatusBadge status={item.status} noShow={item.no_show} /></div>
                 <p className="mt-2 text-sm font-semibold">{formatDateTime(item.start_at, business.timezone)} – {formatTime(item.end_at, business.timezone)}</p>
                 <p className={`mt-1 text-sm ${mutedText}`}>{describeVisit(item.service_name, item.staff_name)}{item.source === "whatsapp" && " · booked on WhatsApp"}</p>
                 <p className={`mb-4 mt-3 break-all text-sm ${mutedText}`}>

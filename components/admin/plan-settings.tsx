@@ -5,9 +5,9 @@ import { Modal } from "@/components/dashboard/modal";
 import { failure, inputClass, labelClass, mutedText, Notice, type NoticeState, primaryButton, secondaryButton, sendJson } from "@/components/dashboard/ui";
 import { formatDateTime } from "@/lib/format";
 import { includesWhatsApp, type Plan, PLAN_KEYS, PLANS } from "@/lib/plans";
-import type { AdminBusiness } from "./admin-client";
+import type { Client } from "@/lib/admin/clients";
 
-type BusinessProps = { business: AdminBusiness; onSaved: (message: string) => void; onClose: () => void };
+type BusinessProps = { business: Pick<Client, "id" | "name" | "plan" | "whatsAppInstance">; onSaved: (message: string) => void; onClose: () => void };
 
 export function BusinessPlan({ business, onSaved, onClose }: BusinessProps) {
   const [plan, setPlan] = useState<Plan>(business.plan);
@@ -86,7 +86,7 @@ export function BotKey({ status }: { status: { createdAt: string; lastUsedAt: st
   }
 
   return (
-    <section aria-labelledby="bot-key" className="mt-10 rounded-xl border border-border bg-card p-6">
+    <section aria-labelledby="bot-key" className="rounded-xl border border-border bg-card p-6">
       <h2 id="bot-key" className="text-xl font-semibold">WhatsApp assistant key</h2>
       <p className={`mt-2 text-sm ${mutedText}`}>
         n8n uses this key to reach Appointly.{" "}

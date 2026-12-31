@@ -55,7 +55,7 @@ function AppointmentDetails({ appointment, now, businessId, timezone, staff, onC
 
   return (
     <>
-      <StatusBadge status={appointment.status} />
+      <StatusBadge status={appointment.status} noShow={appointment.no_show} />
       <p className="mt-3 text-sm font-semibold">{formatDateTime(appointment.start_at, timezone)} – {formatTime(appointment.end_at, timezone)}</p>
       <p className={`mt-1 text-sm ${mutedText}`}>{describeVisit(appointment.service_name, appointment.staff_name)}</p>
       <p className="mb-5 mt-3 break-all text-sm">

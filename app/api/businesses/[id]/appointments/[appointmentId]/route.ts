@@ -57,7 +57,7 @@ export async function PATCH(
     if (nearby?.some((item) => !staffId || !item.staff_id || item.staff_id === staffId)) return NextResponse.json({ error: "This time overlaps another appointment" }, { status: 409 });
   }
 
-  const updates: Record<string, string | boolean> = {};
+  const updates: Record<string, string | boolean | null> = {};
   if (status !== undefined) updates.status = status;
   if (startAt && endAt) {
     updates.start_at = new Date(startAt).toISOString();
@@ -68,6 +68,9 @@ export async function PATCH(
     updates.staff_id = staffId;
     updates.overrides_rules = override;
   }
+  // The owner has settled it with the customer, so nothing is waiting for an answer.
+  if (isRescheduling) Object.assign(updates, { awaiting_reply: false, expected_at: null, moved_from: null });
+  if (status === "completed") Object.assign(updates, { no_show: false });
   if (!Object.keys(updates).length) return NextResponse.json({ error: "No changes provided" }, { status: 400 });
 
   const { data: appointment, error } = await supabase.from("appointments").update(updates).eq("id", appointmentId).eq("business_id", id).select("id, customer_name, customer_phone, customer_email, reason, start_at, end_at, service_id, staff_id, status").single();

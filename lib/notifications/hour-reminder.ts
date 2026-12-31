@@ -6,7 +6,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 export const HOUR_REMINDER = "hour_before_reminder";
 const HOUR = 3_600_000;
 
-type Appointment = { id: string; customer_name: string; customer_phone: string | null; start_at: string; created_at: string };
+type Appointment = { id: string; customer_name: string; customer_phone: string | null; start_at: string; created_at: string; /** Set when they were told to come later. */ expected_at?: string | null };
 
 /** Sent an hour before. People who booked later than that have only just had their confirmation. */
 export function isHourReminderDue(appointment: Pick<Appointment, "start_at" | "created_at">, now = Date.now()) {
@@ -25,7 +25,7 @@ export async function sendHourReminder(supabase: ReturnType<typeof createAdminCl
   const { data: claim } = await supabase.from("notification_logs").insert({ appointment_id: appointment.id, notification_type: HOUR_REMINDER }).select("id").maybeSingle();
   if (!claim) return false;
 
-  const details = { business, customerName: appointment.customer_name, customerPhone: phone, serviceName, startAt: appointment.start_at, status: Date.parse(appointment.start_at) - Date.now() > HOUR * 0.75 ? "in-an-hour" : "soon" };
+  const details = { business, customerName: appointment.customer_name, customerPhone: phone, serviceName, startAt: appointment.expected_at ?? appointment.start_at, status: Date.parse(appointment.start_at) - Date.now() > HOUR * 0.75 ? "in-an-hour" : "soon" };
   const [whatsApp, texted] = await Promise.all([
     byWhatsApp ? sendAppointmentWhatsApp(details) : null,
     bySms ? sendAppointmentSms(details) : false,
