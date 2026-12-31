@@ -6,13 +6,13 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 /** `staffIds`: who is free at that time, least busy that day first. Empty when the business has no staff. */
 export type StaffSlot = Slot & { staffIds: string[] };
 type DaySlots = { slots: StaffSlot[]; closed?: { reason: string | null } };
-type Options = { serviceId?: string | null; staffId?: string | null; /** The booking being moved, which must not stand in its own way. */ ignoreId?: string };
+type Options = { serviceId?: string | null; staffId?: string | null; /** The booking being moved, which must not stand in its own way. */ ignoreId?: string; /** Instead of the service's own length. */ durationMinutes?: number };
 
 /**
  * The free start times on a business-local date, with one person or with anyone.
  * Throws if anything fails to load: guessing could offer a taken time.
  */
-export async function loadDaySlots(supabase: ReturnType<typeof createAdminClient>, businessId: string, timezone: string, date: string, { serviceId, staffId, ignoreId }: Options = {}): Promise<DaySlots> {
+export async function loadDaySlots(supabase: ReturnType<typeof createAdminClient>, businessId: string, timezone: string, date: string, { serviceId, staffId, ignoreId, durationMinutes }: Options = {}): Promise<DaySlots> {
   const day = localDayBounds(date, timezone);
   const [settings, service, hours, appointments, closure, blocks, staff, staffHours] = await Promise.all([
     supabase.from("business_booking_settings").select("appointment_duration_minutes, slot_interval_minutes, buffer_minutes").eq("business_id", businessId).maybeSingle(),
@@ -38,7 +38,7 @@ export async function loadDaySlots(supabase: ReturnType<typeof createAdminClient
     timezone,
     periods,
     booked: busy,
-    durationMinutes: service.data?.duration_minutes ?? settings.data?.appointment_duration_minutes ?? 30,
+    durationMinutes: durationMinutes ?? service.data?.duration_minutes ?? settings.data?.appointment_duration_minutes ?? 30,
     intervalMinutes: settings.data?.slot_interval_minutes ?? 30,
     bufferMinutes: settings.data?.buffer_minutes ?? 0,
   });

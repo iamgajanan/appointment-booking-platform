@@ -33,6 +33,7 @@ export default async function ManageAppointmentPage({ params }: { params: Promis
       serviceName={managed.serviceName}
       noticeHours={managed.noticeHours}
       initialAppointment={{ start_at: appointment.start_at, status: appointment.status }}
+      needsAnswer={appointment.awaiting_reply}
       initialBlock={getChangeBlock(appointment, managed.noticeHours)}
     />
   );

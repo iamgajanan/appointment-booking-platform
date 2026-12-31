@@ -25,7 +25,7 @@ export async function PATCH(request: Request, context: Context) {
   const found = await findMember(context);
   if (found.response) return found.response;
   const { supabase, id, staffId, member } = found;
-  const save = (changes: object) => supabase.from("staff").update(changes).eq("id", staffId).eq("business_id", id).select("id, name, role, is_owner, is_active").single();
+  const save = (changes: object) => supabase.from("staff").update(changes).eq("id", staffId).eq("business_id", id).select("id, name, role, is_owner, is_active, login_email").single();
 
   const body = await request.json().catch(() => null);
   if (typeof body?.isActive === "boolean") {

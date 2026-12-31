@@ -19,11 +19,13 @@ test("an owner links their own number from their dashboard", async ({ page, brow
 
   const admin = await (await browser.newContext()).newPage();
   await signIn(admin, ADMIN);
-  const card = admin.locator("article", { has: admin.getByRole("heading", { name: BUSINESS.name }) });
+  await expect(admin).toHaveURL(/\/admin$/);
+  await admin.goto(`/admin/clients/${BUSINESS.id}`);
+  const card = admin.getByRole("region", { name: "Plan" });
   await card.getByRole("button", { name: "Change plan" }).click();
   await admin.getByRole("radio", { name: "Messages" }).check();
   await admin.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(card.getByText(/Messages plan/)).toBeVisible();
+  await expect(card.getByText("Messages", { exact: true })).toBeVisible();
 
   // The owner's switches follow the plan.
   await page.goto(`/dashboard/business/${BUSINESS.id}/notifications`);

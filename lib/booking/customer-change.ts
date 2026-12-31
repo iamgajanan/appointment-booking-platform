@@ -49,11 +49,13 @@ export async function changeForCustomer({ supabase, managed, newStart, newStaffI
   const changes = newStart
     ? { start_at: newStart.toISOString(), end_at: sameTime ? appointment.end_at : new Date(newStart.getTime() + managed.durationMinutes * 60_000).toISOString(), staff_id: staffId }
     : { status: "cancelled" };
+  // From now on it is the customer's own choice again.
+  const answered = { awaiting_reply: false, moved_from: null, expected_at: null };
 
   // Matching the old time and status stops two tabs, or the business, changing it at the same moment.
   const { data: updated, error } = await supabase
     .from("appointments")
-    .update(changes)
+    .update({ ...changes, ...answered })
     .eq("id", appointment.id)
     .eq("status", appointment.status)
     .eq("start_at", appointment.start_at)

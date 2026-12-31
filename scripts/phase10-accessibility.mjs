@@ -8,8 +8,8 @@ const exists = async (path) => {
 };
 
 const dashboard = await read("app/dashboard/dashboard-client.tsx");
-const shell = await read("components/dashboard/business-shell.tsx");
-const admin = await read("app/admin/admin-client.tsx");
+const shell = await read("components/dashboard/business-shell.tsx") + await read("components/dashboard/app-shell.tsx");
+const admin = await read("components/admin/client-form.tsx") + await read("components/admin/new-clients.tsx") + await read("components/dashboard/ui.tsx");
 
 // 10A: Responsive dashboard and business navigation coverage.
 check("10A dashboard uses responsive layout classes", /sm:|md:|lg:|xl:/.test(dashboard), "Dashboard must include responsive breakpoints.");

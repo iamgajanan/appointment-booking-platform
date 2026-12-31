@@ -7,7 +7,7 @@ import { Modal } from "@/components/dashboard/modal";
 import { cardClass, dangerButton, EmptyState, failure, inputClass, labelClass, mutedText, Notice, type NoticeState, PageHeader, primaryButton, secondaryButton, sendJson } from "@/components/dashboard/ui";
 import { MAX_STAFF_NAME_LENGTH, type StaffHour, type StaffMember } from "@/lib/booking/staff";
 
-type Member = StaffMember & { is_active: boolean };
+type Member = StaffMember & { is_active: boolean; login_email: string | null };
 type Props = { businessId: string; word: string; example: string; initialStaff: Member[]; initialHours: StaffHour[]; openingHours: DbHour[] };
 type Form = { id: string | null; name: string; role: string; ownHours: boolean; days: Day[] };
 
@@ -15,6 +15,8 @@ export default function TeamClient({ businessId, word, example, initialStaff, in
   const [staff, setStaff] = useState(initialStaff);
   const [hours, setHours] = useState(initialHours);
   const [form, setForm] = useState<Form | null>(null);
+  const [loginFor, setLoginFor] = useState<Member | null>(null);
+  const [email, setEmail] = useState("");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<NoticeState>(null);
   const url = `/api/businesses/${businessId}/staff`;
@@ -72,6 +74,27 @@ export default function TeamClient({ businessId, word, example, initialStaff, in
     });
   }
 
+  function giveLogin(event: FormEvent) {
+    event.preventDefault();
+    if (!loginFor) return;
+    void run(async () => {
+      const { loginEmail, emailSent } = await sendJson(`${url}/${loginFor.id}/login`, "POST", { email });
+      replace({ ...loginFor, login_email: loginEmail });
+      setLoginFor(null);
+      return emailSent ? `${loginFor.name} gets an email at ${loginEmail} to sign in. They see only their own day.` : `${loginFor.name} has a login, but the email could not be sent. Ask them to choose "Forgot password?" on the login page.`;
+    });
+  }
+
+  function removeLogin(member: Member) {
+    if (!window.confirm(`Remove ${member.name}'s login? They can no longer see their day.`)) return;
+    void run(async () => {
+      await sendJson(`${url}/${member.id}/login`, "DELETE");
+      replace({ ...member, login_email: null });
+      setLoginFor(null);
+      return `${member.name} can no longer sign in to your business.`;
+    });
+  }
+
   function remove(member: Member) {
     if (!window.confirm(`Delete ${member.name}? This can't be undone.`)) return;
     void run(async () => {
@@ -91,7 +114,7 @@ export default function TeamClient({ businessId, word, example, initialStaff, in
       <PageHeader title="Team" description={`Each ${word} has their own calendar, so customers can book two people at the same time.`}>
         <button type="button" onClick={() => edit()} className={primaryButton}>+ Add {word}</button>
       </PageHeader>
-      {!form && <Notice notice={notice} />}
+      {!form && !loginFor && <Notice notice={notice} />}
 
       {staff.length === 0 ? <EmptyState title="Nobody here yet">Add the owner&apos;s name in Business profile, then add everyone else customers can choose.</EmptyState> : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -100,14 +123,28 @@ export default function TeamClient({ businessId, word, example, initialStaff, in
               <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-semibold">{member.name}</h2><span className="flex gap-1.5">{member.is_owner && <Badge variant="secondary">Owner</Badge>}{!member.is_active && <Badge variant="warning">Hidden</Badge>}</span></div>
               {member.role && <p className="mt-1 text-sm font-semibold">{member.role}</p>}
               <p className={`mt-1 text-sm ${mutedText}`}>{describeDays(member.id)}</p>
+              {!member.is_owner && <p className={`mt-1 text-sm break-all ${mutedText}`}>{member.login_email ? `Signs in as ${member.login_email}` : "No login yet"}</p>}
               <div className="mt-auto flex flex-wrap gap-2 pt-4">
                 <button type="button" disabled={saving} onClick={() => edit(member)} className={secondaryButton}>Edit</button>
                 <button type="button" disabled={saving} onClick={() => setActive(member, !member.is_active)} className={secondaryButton}>{member.is_active ? "Hide" : "Show"}</button>
+                {!member.is_owner && <button type="button" disabled={saving} onClick={() => { setNotice(null); setEmail(member.login_email ?? ""); setLoginFor(member); }} className={secondaryButton}>{member.login_email ? "Login" : "Give login"}</button>}
                 {!member.is_owner && <button type="button" disabled={saving} onClick={() => remove(member)} className={dangerButton}>Delete</button>}
               </div>
             </article>
           ))}
         </div>
+      )}
+
+      {loginFor && (
+        <Modal title={`Login for ${loginFor.name}`} onClose={() => setLoginFor(null)}>
+          <form onSubmit={giveLogin} className="grid gap-4">
+            <p className="text-sm">They see their own appointments, start and finish them, take breaks and say when they run late. They cannot see anyone else&apos;s, or your settings.</p>
+            <label className={labelClass}>Email address<input type="email" required maxLength={254} autoComplete="off" value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} /></label>
+            <div className="[&>p]:mb-0"><Notice notice={notice} /></div>
+            <button type="submit" disabled={saving} className={primaryButton}>{saving ? "Sending…" : loginFor.login_email ? "Send the link again" : "Send login link"}</button>
+            {loginFor.login_email && <button type="button" disabled={saving} onClick={() => removeLogin(loginFor)} className={dangerButton}>Remove login</button>}
+          </form>
+        </Modal>
       )}
 
       {form && (

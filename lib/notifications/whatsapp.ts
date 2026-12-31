@@ -27,6 +27,9 @@ export const INTROS: Record<string, string> = {
   rescheduled: "has been moved to a new time",
   updated: "has been updated",
   cancelled: "has been cancelled",
+  delayed: "is a little later than planned",
+  asking: "needs a new time. We are holding the time below for you",
+  late: "will start a little late. Please come at the time below",
   reminder: "is coming up",
   "in-an-hour": "is in about 1 hour",
   soon: "starts soon",
@@ -57,7 +60,7 @@ export function describeNotice({ business, customerName, serviceName, startAt, s
     "",
     ...describeDetails({ business, serviceName, startAt, status }),
     "",
-    status === "cancelled" ? "Reply here to book another time." : "To change or cancel it, reply here.",
+    status === "cancelled" ? "Reply here to book another time." : status === "asking" ? "Reply YES to keep it, or tell us another time." : "To change or cancel it, reply here.",
     "Reply STOP for no more updates.",
   ].join("\n");
 }

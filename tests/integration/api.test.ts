@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import {
   ADMIN, ANON_KEY, BUSINESS, INACTIVE_SERVICE, indiaDate, indiaTime, OTHER_BUSINESS, OTHER_OWNER, OTHER_SERVICE, OWNER, seed, SERVICE, SERVICE_ROLE_KEY,
 } from "../support/fixtures.mjs";
+import { queryAs } from "../support/database.mjs";
 import { startSupabaseServer } from "../support/supabase-server.mjs";
 
 // next/headers only works inside a Next.js request, so give the routes a cookie jar.
@@ -35,6 +36,12 @@ import { PUT as saveHours } from "@/app/api/businesses/[id]/hours/route";
 import { DELETE as deleteService, PATCH as changeService } from "@/app/api/businesses/[id]/services/[serviceId]/route";
 import { POST as addService } from "@/app/api/businesses/[id]/services/route";
 import { DELETE as deleteStaff, PATCH as changeStaff } from "@/app/api/businesses/[id]/staff/[staffId]/route";
+import { DELETE as removeLogin, POST as giveLogin } from "@/app/api/businesses/[id]/staff/[staffId]/login/route";
+import { POST as takeBreak } from "@/app/api/my-day/[staffId]/break/route";
+import { POST as runLate } from "@/app/api/my-day/[staffId]/late/route";
+import { GET as getMyDay } from "@/app/api/my-day/[staffId]/route";
+import { PATCH as changeVisit } from "@/app/api/my-day/[staffId]/visits/[visitId]/route";
+import { loadClients, loadOverview } from "@/lib/admin/clients";
 import { POST as addStaff } from "@/app/api/businesses/[id]/staff/route";
 import { DELETE as unblockTime } from "@/app/api/businesses/[id]/blocks/[blockId]/route";
 import { POST as blockTime } from "@/app/api/businesses/[id]/blocks/route";
@@ -1152,5 +1159,202 @@ describe("a business with several doctors", () => {
       expect((await ask("business")).bookingGuide).not.toContain("Shinde");
       expect((await updateProfile(send({ name: BUSINESS.name, ownerName: " " }, "PATCH"), params)).status).toBe(400);
     });
+  });
+});
+
+describe("my day", () => {
+  const DOCTOR = { id: "", email: "ravi@example.com", password: "ravi-password" };
+  const send = (body: unknown, method = "POST") => new Request("http://localhost/", { method, body: JSON.stringify(body) });
+  const params = { params: Promise.resolve({ id: BUSINESS.id }) };
+  const of = (staffId: string) => ({ params: Promise.resolve({ staffId }) });
+  let ravi = "";
+  let asha = "";
+
+  /** A visit of half an hour with Dr Ravi. */
+  const visit = async (time: string, name = time, staffId = ravi) => (await supabase.db.query<{ id: string }>(
+    "insert into appointments (business_id, service_id, staff_id, customer_name, customer_phone, customer_email, start_at, end_at) values ($1, $2, $3, $4, '9876543210', 'a@example.com', $5, $5::timestamptz + interval '30 minutes') returning id",
+    [BUSINESS.id, SERVICE.id, staffId, name, indiaTime(day, time)])).rows[0].id;
+  const times = async () => (await supabase.db.query<{ customer_name: string; start_at: Date; staff_id: string; awaiting_reply: boolean }>("select customer_name, start_at, staff_id, awaiting_reply from appointments order by customer_name")).rows
+    .map((row) => `${row.customer_name} at ${new Date(row.start_at.getTime() + 5.5 * 3_600_000).toISOString().slice(row.start_at.toISOString() >= indiaTime(day, "23:59") ? 5 : 11, 16)}${row.staff_id === asha ? " with Asha" : ""}${row.awaiting_reply ? "?" : ""}`);
+  const rest = async (body: object, staffId = ravi) => { const response = await takeBreak(send({ minutes: 30, startAt: indiaTime(day, "13:00"), ...body }), of(staffId)); return { status: response.status, ...(await response.json()) }; };
+  type Change = { id: string; from: string; to: string; staffId: string };
+  const confirm = async (body: object = {}) => {
+    const { plan } = await rest(body);
+    return rest({ ...body, plan: plan.changes.map((change: Change) => [change.id, change.from, change.to, change.staffId]) });
+  };
+
+  beforeEach(async () => {
+    await signIn(OWNER);
+    const add = async (name: string) => (await (await addStaff(send({ name }), params)).json()).staff.id;
+    asha = await add("Dr Asha");
+    ravi = await add("Dr Ravi");
+    const login = await giveLogin(send({ email: "Ravi@Example.com" }), { params: Promise.resolve({ id: BUSINESS.id, staffId: ravi }) });
+    expect(await login.json()).toEqual({ loginEmail: DOCTOR.email, emailSent: true });
+    const [address, email] = accountEmail.mock.lastCall!;
+    expect([address, email.kind]).toEqual([DOCTOR.email, "staff-invite"]);
+    const client = await createClient();
+    await client.auth.verifyOtp({ token_hash: new URLSearchParams(email.url.split("#")[1]).get("token")!, type: "invite" });
+    await client.auth.updateUser({ password: DOCTOR.password });
+  });
+
+  it("shows staff only their own queue", async () => {
+    await visit("10:00", "Mine");
+    await visit("10:00", "Hers", asha);
+    const get = (staffId: string) => getMyDay(new Request(`http://localhost/?date=${day}`), of(staffId));
+    expect((await (await get(ravi)).json()).visits).toMatchObject([{ name: "Mine", what: SERVICE.name, state: "waiting" }]);
+    expect((await get(asha)).status).toBe(404);
+    expect((await listAppointments(new Request("http://localhost/"), params)).status).toBe(404);
+    // Nor through the database itself.
+    const { rows: [{ user_id }] } = await supabase.db.query<{ user_id: string }>("select user_id from staff where id = $1", [ravi]);
+    for (const table of ["appointments", "staff", "businesses"]) {
+      const { rows } = await queryAs(supabase.db, { role: "authenticated", userId: user_id }, `select * from ${table}`);
+      expect(rows).toEqual([]);
+    }
+    await signIn(OTHER_OWNER);
+    expect((await get(ravi)).status).toBe(404);
+    await signIn(OWNER);
+    expect((await get(ravi)).status).toBe(200);
+    await removeLogin(send({}, "DELETE"), { params: Promise.resolve({ id: BUSINESS.id, staffId: ravi }) });
+    await signIn(DOCTOR);
+    expect((await get(ravi)).status).toBe(404);
+  });
+
+  it("lets only the server link logins", async () => {
+    await expect(queryAs(supabase.db, { role: "authenticated", userId: OWNER.id }, "update staff set user_id = $1", [OTHER_OWNER.id])).rejects.toThrow(/permission denied/);
+    await signIn(OTHER_OWNER);
+    expect((await giveLogin(send({ email: "x@example.com" }), { params: Promise.resolve({ id: OTHER_BUSINESS.id, staffId: ravi }) })).status).toBe(404);
+  });
+
+  it("starts, finishes and undoes visits", async () => {
+    const id = await visit("10:00");
+    const act = async (action: string, staffId = ravi) => (await changeVisit(send({ action }, "PATCH"), { params: Promise.resolve({ staffId, visitId: id }) })).status;
+    const state = async () => (await (await getMyDay(new Request(`http://localhost/?date=${day}`), of(ravi))).json()).visits[0].state;
+    expect(await act("start")).toBe(200);
+    expect(await state()).toBe("now");
+    expect(await act("missed")).toBe(200);
+    expect(await state()).toBe("missed");
+    expect(await act("start")).toBe(409);
+    expect(await act("undo")).toBe(200);
+    expect(await state()).toBe("waiting");
+    expect(await act("done", asha)).toBe(404);
+    expect(await act("delete")).toBe(400);
+  });
+
+  it("moves the visits a break delays, tells small delays and asks about long ones", async () => {
+    for (const time of ["12:30", "13:00", "13:30", "14:30"]) await visit(time);
+    const { plan } = await rest({});
+    expect(plan.changes).toMatchObject([{ name: "13:00", ask: false, colleagues: [{ name: "Dr Asha" }] }, { name: "13:30", ask: false }]);
+    expect(await times()).toEqual(["12:30 at 12:30", "13:00 at 13:00", "13:30 at 13:30", "14:30 at 14:30"]);
+    expect(await confirm()).toMatchObject({ status: 201, notReached: [] });
+    expect(await times()).toEqual(["12:30 at 12:30", "13:00 at 13:30", "13:30 at 14:00", "14:30 at 14:30"]);
+    expect(sendEmail.mock.calls.map(([email]) => [email.customerName, email.status])).toEqual([["13:00", "delayed"], ["13:30", "delayed"]]);
+    // The break itself cannot be booked.
+    expect((await supabase.db.query("select staff_id, reason from business_time_blocks")).rows).toEqual([{ staff_id: ravi, reason: "Break" }]);
+
+    sendEmail.mockClear();
+    expect(await confirm({ startAt: indiaTime(day, "13:30"), minutes: 60 })).toMatchObject({ status: 201 });
+    expect(await times()).toEqual(["12:30 at 12:30", "13:00 at 14:30?", "13:30 at 15:00?", "14:30 at 15:30?"]);
+    expect(sendEmail.mock.calls.every(([email]) => email.status === "asking")).toBe(true);
+  });
+
+  it("gives a visit to a colleague, which spares the others", async () => {
+    const id = await visit("13:00");
+    await visit("13:30");
+    expect(await confirm({ give: { [id]: asha } })).toMatchObject({ status: 201 });
+    expect(await times()).toEqual(["13:00 at 13:00 with Asha", "13:30 at 13:30"]);
+    expect(sendEmail.mock.calls.map(([email]) => [email.serviceName, email.status])).toEqual([[`${SERVICE.name} with Dr Asha`, "updated"]]);
+  });
+
+  it("holds a time on another day for visits that no longer fit", async () => {
+    await visit("16:00");
+    await visit("16:30");
+    expect(await confirm({ startAt: indiaTime(day, "16:00") })).toMatchObject({ status: 201 });
+    expect(await times()).toEqual(["16:00 at 16:30", `16:30 at ${indiaDate(4).slice(5)}T09:00?`]);
+  });
+
+  it("saves nothing when bookings changed since the plan was shown", async () => {
+    await visit("13:00");
+    const { plan } = await rest({});
+    await visit("13:30");
+    const result = await rest({ plan: plan.changes.map((change: Change) => [change.id, change.from, change.to, change.staffId]) });
+    expect(result).toMatchObject({ status: 409, error: expect.stringContaining("just changed") });
+    expect(result.plan.changes).toHaveLength(2);
+    expect(await times()).toEqual(["13:00 at 13:00", "13:30 at 13:30"]);
+    expect((await supabase.db.query("select 1 from business_time_blocks")).rows).toEqual([]);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("lets customers agree to the new time or change it without notice", async () => {
+    const id = await visit("13:00");
+    await confirm({ minutes: 60 });
+    await supabase.db.query("update business_booking_settings set cancellation_notice_hours = 168");
+    const answer = async (body: object) => { const response = await changeBooking(send(body), { params: Promise.resolve({ token: createManageToken(id) }) }); return response.status; };
+    expect(await times()).toEqual(["13:00 at 14:00?"]);
+    expect(await answer({ action: "agree" })).toBe(200);
+    expect(await times()).toEqual(["13:00 at 14:00"]);
+    expect(await answer({ action: "agree" })).toBe(409);
+    expect(await answer({ action: "reschedule", startAt: indiaTime(day, "15:00") })).toBe(200);
+    // Now it is their own choice again, so the usual notice applies.
+    expect(await answer({ action: "reschedule", startAt: indiaTime(day, "16:00") })).toBe(409);
+  });
+
+  it("takes a yes on WhatsApp", async () => {
+    await visit("13:00");
+    await confirm({ minutes: 60 });
+    await signIn(ADMIN);
+    const { key } = await (await createBotKey()).json();
+    await supabase.db.query("update businesses set plan = 'ai', whatsapp_enabled = true, whatsapp_instance = 'asha-clinic' where id = $1", [BUSINESS.id]);
+    const ask = async (action: string, body: object = {}) => (await askBot(new Request("http://localhost/", { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify({ action, instance: "asha-clinic", customerPhone: "919876543210", ...body }) }))).json();
+    const { appointments: [item] } = await ask("list");
+    expect(item).toMatchObject({ currentTime: "14:00", waitsForAnswer: expect.stringContaining('use "move"') });
+    expect(await ask("move", { appointmentId: item.appointmentId, date: item.currentDate, time: item.currentTime })).toMatchObject({ ok: true, say: expect.stringContaining("is confirmed") });
+    expect(await times()).toEqual(["13:00 at 14:00"]);
+  });
+
+  it("tells customers of the next two hours about a delay, and leaves bookings alone", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(indiaTime(day, "09:50")) });
+    try {
+      await signIn(DOCTOR);
+      for (const time of ["10:00", "10:30", "11:30", "15:00"]) await visit(time);
+      const late = async (minutes: number) => (await runLate(send({ minutes }), of(ravi))).json();
+      expect(await late(20)).toEqual({ told: 2, notReached: [] });
+      expect(sendEmail.mock.calls.map(([email]) => [email.customerName, email.status, email.startAt])).toEqual([
+        ["10:00", "late", new Date(indiaTime(day, "10:20")).toISOString()], ["10:30", "late", new Date(indiaTime(day, "10:50")).toISOString()],
+      ]);
+      expect(await times()).toEqual(["10:00 at 10:00", "10:30 at 10:30", "11:30 at 11:30", "15:00 at 15:00"]);
+      expect(await late(17)).toMatchObject({ error: expect.any(String) });
+      sendEmail.mockResolvedValue({ sent: false, skipped: false });
+      expect(await late(10)).toMatchObject({ told: 0, notReached: [{ name: "10:00", phone: "9876543210" }, { name: "10:30" }] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("the admin dashboard", () => {
+  it("counts clients and bookings, and keeps payment details from owners", async () => {
+    await insertAppointment();
+    await signIn(ADMIN);
+    const clients = await loadClients();
+    expect(clients.find((client) => client.id === BUSINESS.id)).toMatchObject({ bookings30: 1, bookingsTotal: 1, ownerEmail: OWNER.email, paidUntil: null });
+    const overview = await loadOverview();
+    expect(overview.months).toHaveLength(6);
+    expect(overview.months.at(-1)).toMatchObject({ clients: 2, bookings: 1, enquiries: 0 });
+
+    const save = async (body: object) => (await setBusinessActive(new Request("http://localhost/", { method: "PATCH", body: JSON.stringify(body) }), { params: Promise.resolve({ id: BUSINESS.id }) })).status;
+    expect(await save({ account: { paidUntil: "2027-01-31", note: "Pays by UPI" } })).toBe(200);
+    expect(await save({ account: { paidUntil: "soon" } })).toBe(400);
+    expect(await save({ profile: { name: "Asha Dental Care", ownerName: "Dr Meera", category: "Dental clinic", phone: "" } })).toBe(200);
+    expect(await save({ profile: { name: "" } })).toBe(400);
+    expect((await supabase.db.query("select paid_until::text, note from client_accounts")).rows).toEqual([{ paid_until: "2027-01-31", note: "Pays by UPI" }]);
+    expect((await supabase.db.query("select name, is_owner from staff where business_id = $1", [BUSINESS.id])).rows).toEqual([{ name: "Dr Meera", is_owner: true }]);
+
+    for (const role of ["anon", "authenticated"]) {
+      await expect(queryAs(supabase.db, { role, userId: OWNER.id }, "select * from client_accounts")).rejects.toThrow(/permission denied/);
+      await expect(queryAs(supabase.db, { role, userId: OWNER.id }, "select admin_overview()")).rejects.toThrow(/permission denied/);
+      await expect(queryAs(supabase.db, { role, userId: OWNER.id }, "select apply_day_shift($1, now(), now() + interval '1 hour', 'x', '[]')", [BUSINESS.id])).rejects.toThrow(/permission denied/);
+    }
+    await signIn(OWNER);
+    expect(await save({ account: { note: "x" } })).toBe(404);
   });
 });

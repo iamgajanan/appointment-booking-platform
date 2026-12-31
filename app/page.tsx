@@ -1,6 +1,6 @@
 import { Check } from "@phosphor-icons/react/ssr";
 import Link from "next/link";
-import { BrandMark } from "@/components/brand";
+import { BrandMark, brandClass } from "@/components/brand";
 import { DaySheet } from "@/components/day-sheet";
 import { buttonVariants } from "@/components/ui/button";
 import { PLAN_KEYS, PLAN_OFFERS, PLANS, SETUP_FEE } from "@/lib/plans";
@@ -28,13 +28,12 @@ const BUSINESSES = [
 const rupees = (amount: number) => `₹${amount.toLocaleString("en-IN")}`;
 const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
 const heading = "text-4xl leading-[1.05] font-bold tracking-[-0.02em] sm:text-5xl";
-const brand = "flex w-fit items-center gap-2.5 font-heading text-2xl font-bold tracking-[-0.02em]";
 
 export default function Home() {
   return (
     <main className="overflow-x-clip">
       <header className={cn(wrap, "flex h-20 items-center justify-between gap-6")}>
-        <Link href="/" className={brand}><BrandMark /> appointly</Link>
+        <Link href="/" className={brandClass}><BrandMark /> appointly</Link>
         <nav aria-label="Website" className="hidden gap-8 text-sm font-medium md:flex">
           <a href="#how-it-works" className="hover:text-primary">How it works</a><a href="#features" className="hover:text-primary">Features</a><a href="#pricing" className="hover:text-primary">Pricing</a>
         </nav>
@@ -106,7 +105,7 @@ export default function Home() {
 
       <footer className="border-t border-border bg-card">
         <div className={cn(wrap, "flex flex-wrap items-center justify-between gap-x-10 gap-y-6 py-10 text-sm")}>
-          <Link href="/" className={brand}><BrandMark /> appointly</Link>
+          <Link href="/" className={brandClass}><BrandMark /> appointly</Link>
           <nav aria-label="Footer" className="flex flex-wrap gap-x-7 gap-y-3 font-medium"><Link href="/login" className="hover:text-primary">Login</Link><a href="#pricing" className="hover:text-primary">Pricing</a><Link href="/privacy" className="hover:text-primary">Privacy</Link><Link href="/terms" className="hover:text-primary">Terms</Link></nav>
           <p className="w-full text-muted-foreground">© 2026 Appointly</p>
         </div>

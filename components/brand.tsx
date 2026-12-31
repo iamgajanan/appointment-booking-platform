@@ -1,13 +1,9 @@
 import { cn } from "@/lib/utils";
 
-/** A day sheet with one time filled in. */
+/** The logo. Beside it, the name is always written in lower case: "appointly". */
 export function BrandMark({ className }: { className?: string }) {
-  return (
-    <svg aria-hidden viewBox="0 0 32 32" className={cn("size-8 shrink-0", className)}>
-      <rect width="32" height="32" rx="8" fill="var(--primary)" />
-      <rect x="8" y="8" width="16" height="3" rx="1.5" fill="#fff" opacity=".45" />
-      <rect x="8" y="14" width="16" height="6" rx="2" fill="var(--marigold)" />
-      <rect x="8" y="23" width="10" height="3" rx="1.5" fill="#fff" opacity=".45" />
-    </svg>
-  );
+  return <span aria-hidden className={cn("grid size-[30px] shrink-0 place-items-center rounded-[10px] bg-[#c9e7c8] font-[Arial,Helvetica,sans-serif] text-[22px] leading-none font-extrabold text-[#234c32]", className)}>✳</span>;
 }
+
+/** The logo with the name, for links to the start page. */
+export const brandClass = "flex w-fit items-center gap-2 font-[Arial,Helvetica,sans-serif] text-[22px] font-extrabold tracking-[-1px] text-[#17201d]";

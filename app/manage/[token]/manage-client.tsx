@@ -15,14 +15,17 @@ type Props = {
   serviceName: string | null;
   noticeHours: number;
   initialAppointment: Appointment;
+  /** The business moved it and waits for a yes. */
+  needsAnswer: boolean;
   initialBlock: ChangeBlock | null;
 };
 
-export default function ManageClient({ business, serviceId, staffId, serviceName: initialServiceName, noticeHours, initialAppointment, initialBlock }: Props) {
+export default function ManageClient({ business, serviceId, staffId, serviceName: initialServiceName, noticeHours, initialAppointment, needsAnswer, initialBlock }: Props) {
   const { token } = useParams<{ token: string }>();
   const today = todayIn(business.timezone);
   const [appointment, setAppointment] = useState(initialAppointment);
   const [serviceName, setServiceName] = useState(initialServiceName);
+  const [asking, setAsking] = useState(needsAnswer);
   const [block, setBlock] = useState(initialBlock);
   const [mode, setMode] = useState<"view" | "cancel" | "reschedule">("view");
   const [date, setDate] = useState(today);
@@ -53,7 +56,7 @@ export default function ManageClient({ business, serviceId, staffId, serviceName
     return () => controller.abort();
   }, [mode, date, business.slug, serviceId, staffId]);
 
-  async function submit(body: { action: "cancel" } | { action: "reschedule"; startAt: string }) {
+  async function submit(body: { action: "cancel" | "agree" } | { action: "reschedule"; startAt: string }) {
     setSaving(true); setError(""); setMessage("");
     try {
       const response = await fetch(`/api/public/manage/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -62,8 +65,9 @@ export default function ManageClient({ business, serviceId, staffId, serviceName
       setAppointment(result.appointment);
       setServiceName(result.serviceName);
       setMode("view");
+      setAsking(false);
       if (body.action === "cancel") setBlock("cancelled");
-      setMessage(body.action === "cancel" ? "Your appointment is cancelled." : "Your appointment is moved to the new time.");
+      setMessage(body.action === "cancel" ? "Your appointment is cancelled." : body.action === "agree" ? "Thank you. See you then." : "Your appointment is moved to the new time.");
     } catch { setError("Unable to change the appointment. Please try again."); }
     finally { setSaving(false); }
   }
@@ -94,9 +98,12 @@ export default function ManageClient({ business, serviceId, staffId, serviceName
           {block === "too-late" && <p className="mt-6 text-sm">Changes close {noticeHours} hour{noticeHours === 1 ? "" : "s"} before the appointment. To change it now, {contact}.</p>}
           {block === "started" && <p className="mt-6 text-sm">This appointment can no longer be changed online. If you need help, {contact}.</p>}
 
+          {!block && asking && mode === "view" && <p className="mt-6 rounded-lg bg-warning px-4 py-3 text-sm text-warning-foreground">{business.name} had to move your appointment to this time. Does it suit you?</p>}
+
           {!block && mode === "view" && (
             <div className="mt-6 flex flex-wrap gap-3">
-              <button type="button" className={primaryButton} onClick={() => { setMode("reschedule"); setMessage(""); }}>Reschedule</button>
+              {asking && <button type="button" disabled={saving} className={primaryButton} onClick={() => submit({ action: "agree" })}>Yes, keep this time</button>}
+              <button type="button" className={asking ? secondaryButton : primaryButton} onClick={() => { setMode("reschedule"); setMessage(""); }}>Reschedule</button>
               <button type="button" className={secondaryButton} onClick={() => { setMode("cancel"); setMessage(""); }}>Cancel appointment</button>
             </div>
           )}

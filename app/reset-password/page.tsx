@@ -1,7 +1,6 @@
 "use client";
 
-import { BrandMark } from "@/components/brand";
-import { Button } from "@/components/ui/button";
+import { BrandMark, brandClass } from "@/components/brand";
 import Link from "next/link";
 import { FormEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -37,13 +36,13 @@ export default function ResetPasswordPage() {
 
   return (
     <main className="auth-shell"><div className="auth-card">
-      <Link href="/" className="flex w-fit items-center gap-2.5 font-heading text-2xl font-bold tracking-[-0.02em]"><BrandMark /> appointly</Link>
+      <Link href="/" className={brandClass}><BrandMark /> appointly</Link>
       <div className="auth-heading"><h1>Choose your password</h1><p>Use at least 8 characters, and one you have not used elsewhere.</p></div>
       <form className="auth-form" onSubmit={handleSubmit}>
         <label>New password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} autoComplete="new-password" required /></label>
         <label>Confirm password<input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={8} autoComplete="new-password" required /></label>
         {error && <p className="auth-error" role="alert">{error}</p>}
-        <Button size="lg" type="submit" disabled={loading}>{loading ? <><span aria-hidden className="spinner" /> Saving…</> : "Save password"}</Button>
+        <button className="auth-button" type="submit" disabled={loading}>{loading ? <><span aria-hidden className="spinner" /> Saving…</> : "Save password"}</button>
       </form>
       <p className="auth-bottom"><Link href="/forgot-password">Send me a new link</Link> · <Link href="/login">Log in</Link></p>
     </div></main>

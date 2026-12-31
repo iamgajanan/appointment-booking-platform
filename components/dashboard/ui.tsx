@@ -39,7 +39,8 @@ export function Notice({ notice }: { notice: NoticeState }) {
 
 const STATUS_VARIANTS: Record<string, "destructive" | "success"> = { cancelled: "destructive", completed: "success" };
 
-export function StatusBadge({ status }: { status: string }) {
+export function StatusBadge({ status, noShow = false }: { status: string; noShow?: boolean }) {
+  if (noShow && status === "completed") return <Badge variant="warning">Didn&apos;t come</Badge>;
   return <Badge variant={STATUS_VARIANTS[status] ?? "info"} className="capitalize">{status}</Badge>;
 }
 

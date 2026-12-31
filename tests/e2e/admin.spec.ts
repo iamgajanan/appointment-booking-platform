@@ -22,7 +22,7 @@ async function choosePassword(page: Page, password: string) {
 test("an admin adds a business and its owner sets a password and signs in", async ({ page, browser, request }) => {
   await signIn(page, ADMIN);
   await expect(page).toHaveURL(/\/admin$/);
-  await page.getByRole("button", { name: "+ Add business" }).click();
+  await page.getByRole("link", { name: "+ Add client" }).click();
   await page.getByLabel("Business name").fill("Meera Dental");
   await page.getByRole("combobox", { name: /^Plan/ }).selectOption("Messages");
   await page.getByLabel("Type of business").selectOption("Other");
@@ -57,14 +57,16 @@ test("an admin adds a business and its owner sets a password and signs in", asyn
 
 test("pausing a business closes its booking page until it is resumed", async ({ page }) => {
   await signIn(page, ADMIN);
-  const card = page.locator("article", { has: page.getByRole("heading", { name: BUSINESS.name }) });
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.goto(`/admin/clients/${BUSINESS.id}`);
+  const card = page.getByRole("region", { name: "Online bookings" });
   page.on("dialog", (dialog) => dialog.accept());
   await card.getByRole("button", { name: "Pause bookings" }).click();
   await expect(card.getByText("Paused")).toBeVisible();
   await page.goto(`/book/${BUSINESS.slug}`);
   await expect(page.getByText(/not taking online bookings/)).toBeVisible();
 
-  await page.goto("/admin");
+  await page.goto(`/admin/clients/${BUSINESS.id}`);
   await card.getByRole("button", { name: "Resume bookings" }).click();
   await expect(card.getByText("Active")).toBeVisible();
   await page.goto(`/book/${BUSINESS.slug}`);
@@ -87,26 +89,34 @@ test("an owner who forgot their password gets back in", async ({ page, request }
 test("the admin page works on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, ADMIN);
-  await page.getByRole("button", { name: "+ Add business" }).click();
+  for (const screen of ["", "/new-clients", "/clients", "/clients/new", `/clients/${BUSINESS.id}`, "/settings"]) {
+    await page.goto(`/admin${screen}`, { waitUntil: "networkidle" });
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/admin-phone${screen.replaceAll("/", "-").slice(0, 14)}.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), screen).toBeLessThanOrEqual(390);
+  }
+  await page.goto("/admin");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test("an admin sets the plan, and a WhatsApp booking shows its reason in the calendar", async ({ page, browser }) => {
   await signIn(page, ADMIN);
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.goto("/admin/settings");
   await page.getByRole("button", { name: "Create key" }).click();
   const key = await page.getByText(/^Bearer apw_/).textContent();
   await page.reload();
   await expect(page.getByText(/^Bearer apw_/)).toHaveCount(0);
   await expect(page.getByText("It has not been used yet.")).toBeVisible();
 
-  const card = page.locator("article", { has: page.getByRole("heading", { name: BUSINESS.name }) });
+  await page.goto(`/admin/clients/${BUSINESS.id}`);
+  const card = page.getByRole("region", { name: "Plan" });
   await card.getByRole("button", { name: "Change plan" }).click();
   await page.getByRole("radio", { name: "AI Agent" }).check();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/plan.png` });
   await page.getByText("Use a number I set up in Evolution").click();
   await page.getByLabel(/Existing Evolution instance/).fill("asha-clinic");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(card.getByText(/AI Agent plan/)).toBeVisible();
+  await expect(card.getByText("AI Agent", { exact: true })).toBeVisible();
 
   const day = indiaDate(3);
   const response = await page.request.post("/api/bot/whatsapp", {
@@ -123,4 +133,22 @@ test("an admin sets the plan, and a WhatsApp booking shows its reason in the cal
   await expect(event).toContainText("10:00 am · Headache since Monday");
   await event.click();
   await expect(owner.getByRole("link", { name: "message them on WhatsApp" })).toHaveAttribute("href", "https://wa.me/919876543210");
+});
+
+test("an admin sees growth, finds a client and keeps their payment date", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await expect(page.getByRole("link", { name: /^Active clients/ })).toContainText("2");
+  await expect(page.getByRole("figure").first()).toContainText("New clients by month");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/admin.png`, fullPage: true });
+  await page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Clients", exact: true }).click();
+  await page.getByLabel("Search clients").fill("asha");
+  await expect(page.getByRole("row")).toHaveCount(2);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/admin-clients.png` });
+  await page.getByRole("link", { name: BUSINESS.name }).click();
+  await page.getByLabel("Paid until").fill(indiaDate(-2));
+  await page.getByRole("button", { name: "Save payment details" }).click();
+  await expect(page.getByText("Payment details saved.")).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/admin-client.png`, fullPage: true });
+  await page.goto("/admin");
+  await expect(page.getByRole("link", { name: /Payment ended 2 days ago/ })).toBeVisible();
 });
