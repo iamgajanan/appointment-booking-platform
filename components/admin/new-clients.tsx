@@ -33,7 +33,7 @@ export function NewClients({ clients }: { clients: NewClient[] }) {
     <>
       <Notice notice={notice} />
       {clients.length === 0 && <EmptyState title="Nobody is waiting">When someone fills in the form on your website, they appear here and you get an email.</EmptyState>}
-      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4">
         {clients.map((client) => (
           <article key={client.id} className="flex flex-col rounded-xl border border-border bg-card p-6">
             <div className="flex items-start justify-between gap-3">

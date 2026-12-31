@@ -19,9 +19,9 @@ export default async function StaffMyDayPage({ params }: { params: Promise<{ sta
   // eslint-disable-next-line react-hooks/purity -- rendered for each request
   const now = Date.now();
   return (
-    <div className="min-h-dvh">
+    <div data-app className="min-h-dvh">
       <StaffHeader businessName={access.business.name} staffId={access.member.id} places={places} />
-      <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-12 sm:px-6 sm:pt-8">
+      <main className="mx-auto w-full max-w-7xl px-4 pt-6 pb-12 sm:px-6 sm:pt-8">
         <MyDayClient key={access.member.id} staffId={access.member.id} name={access.member.name} timezone={access.business.timezone} initialDay={await loadMyDay(access)} initialNow={now} />
       </main>
     </div>

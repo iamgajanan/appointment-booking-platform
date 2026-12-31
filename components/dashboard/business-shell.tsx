@@ -44,13 +44,13 @@ export function BusinessShell({ business, businesses, email, isAdmin, children }
       email={email}
       extraLinks={isAdmin ? [{ href: "/admin", label: "Admin", icon: ShieldCheck }] : []}
       top={(path) => businesses.length > 1 ? (
-        <label className="mb-5 grid gap-1.5 px-1 text-xs font-medium text-muted-foreground">
+        <label className="mb-5 grid gap-1.5 px-1 lg:short:mb-3 text-xs font-medium text-muted-foreground">
           Business
-          <select value={business.id} onChange={(event) => router.push(`/dashboard/business/${event.target.value}${path}`)} className="min-h-11 w-full rounded-lg border border-input bg-card px-3 text-base font-semibold text-foreground sm:text-sm">
+          <select value={business.id} onChange={(event) => router.push(`/dashboard/business/${event.target.value}${path}`)} className="min-h-11 w-full rounded-lg border border-input bg-card px-3 text-base font-semibold text-foreground sm:text-sm lg:short:min-h-9">
             {businesses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>
-      ) : <p className="mb-5 px-3 font-semibold">{business.name}</p>}
+      ) : <p className="mb-5 px-3 font-semibold lg:short:mb-2">{business.name}</p>}
       notice={!business.isActive && <p className="mb-6 rounded-lg border border-warning-foreground/25 bg-warning px-4 py-3 text-sm text-warning-foreground">Online booking is paused, so customers can&apos;t book right now. Contact Appointly to turn it back on.</p>}
     >
       {children}
